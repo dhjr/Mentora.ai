@@ -383,13 +383,20 @@ async function extractYoutubeApiKey(videoId) {
 	return match[1];
 }
 
-const apiKey = await extractYoutubeApiKey(videoId);
+async function sendApiKeyToServer(videoId) {
+	const apiKey = await extractYoutubeApiKey(videoId);
+	const response = await fetch(`${BASE_URL}/api/transcript`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({ videoId, apiKey }),
+	});
+	const data = await response.json();
+	console.log(data);
+}
 
-await fetch(`${BASE_URL}/api/questions`, {
-	method: "POST",
-	headers: { "Content-Type": "application/json" },
-	body: JSON.stringify({
-		videoId,
-		apiKey,
-	}),
-});
+const videoId = getCurrentVideoId();
+if (videoId) {
+	sendApiKeyToServer(videoId);
+}
