@@ -1,125 +1,311 @@
-let lastSentVideoId = null;
-let pauseInterval = 0.5 * 60 * 1000; // 2 minutes in milliseconds
+let lastVideoId = null;
+let pauseTimer = null;
+let lastPlayTimestamp = 0;
+let currentVideo = null;
+const BASE_URL = "https://sand-recet-hackathon.onrender.com";
 
-function getVideoId() {
+// Extract video ID from URL
+function getCurrentVideoId() {
 	const urlParams = new URLSearchParams(window.location.search);
 	return urlParams.get("v");
 }
 
-function extractYoutubeApiKeyFromHtml(html) {
-	const match = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
-	return match ? match[1] : null;
-}
-
+// Extract API key from YouTube HTML
 async function extractYoutubeApiKey(videoId) {
-	const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
-	const response = await fetch(videoUrl);
-	const html = await response.text();
-	const apiKey = extractYoutubeApiKeyFromHtml(html);
-	if (!apiKey) throw new Error("INNERTUBE_API_KEY not found");
-	console.log("Sending to server:", { videoId, apiKey });
-	return apiKey;
+	const html = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+		headers: {
+			"User-Agent":
+				"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0 Safari/537.36",
+		},
+	}).then((res) => res.text());
+
+	const match = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+	if (!match) throw new Error("INNERTUBE_API_KEY not found.");
+	return match[1];
 }
 
-async function sendVideoIdToServer(videoId, apiKey) {
-	console.log("📤 Sending to server:", videoId, apiKey);
-
+// Send transcript request
+async function sendVideoIdToServer(videoId) {
 	try {
-		const response = await fetch(
-			"https://sand-recet-hackathon.onrender.com/api/transcript",
-			{
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-				},
-				body: JSON.stringify({ videoId, apiKey }),
-			}
-		);
+		const apiKey = await extractYoutubeApiKey(videoId);
+		console.log("📤 Sending to server:", { videoId, apiKey });
 
-		const result = await response.json();
-		console.log("✅ Server response:", result);
+		const response = await fetch(`${BASE_URL}/api/transcript`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ videoId, apiKey }),
+		});
+		const data = await response.json();
+		console.log("✅ Transcript saved:", data);
 	} catch (err) {
-		console.error("❌ Error during video ID send:", err);
+		console.error("❌ Error sending transcript:", err);
 	}
 }
 
+// Send pause event to backend
+function sendPauseEventToServer(videoId, intervalMinutes, playbackPosition) {
+	console.log("📡 Sending pause event:", {
+		videoId,
+		intervalMinutes,
+		playbackPosition,
+	});
+
+	fetch(`${BASE_URL}/api/pause-event`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({
+			videoId,
+			interval: intervalMinutes,
+			pauseTime: playbackPosition,
+		}),
+	})
+		.then((res) => res.json())
+		.then((data) => {
+			console.log("✅ Pause event recorded:", data);
+		})
+		.catch((err) => {
+			console.error("❌ Error sending pause event:", err);
+		});
+}
+
+// Show notification + reflection panel
 function showPauseNotification(minutes) {
 	const notification = document.createElement("div");
-	notification.textContent = `⏸️ Paused after ${minutes} minutes`;
-	notification.style.position = "fixed";
-	notification.style.bottom = "20px";
-	notification.style.right = "20px";
-	notification.style.background = "black";
-	notification.style.color = "white";
-	notification.style.padding = "10px 15px";
-	notification.style.borderRadius = "8px";
-	notification.style.zIndex = 9999;
-	notification.style.boxShadow = "0 4px 8px rgba(0, 0, 0, 0.3)";
+	notification.style = `
+		position: fixed;
+		bottom: 20px;
+		right: 20px;
+		background: rgba(0,0,0,0.8);
+		color: white;
+		padding: 15px;
+		border-radius: 5px;
+		z-index: 10000;
+		font-family: Arial, sans-serif;
+		box-shadow: 0 4px 8px rgba(0,0,0,0.3);
+	`;
+	notification.innerHTML = `
+		<div style="font-size: 16px; margin-bottom: 8px;">⏸️ Auto-Paused</div>
+		<div>Video paused after ${minutes} minutes</div>
+	`;
 	document.body.appendChild(notification);
-	setTimeout(() => notification.remove(), 3000);
+
+	setTimeout(() => {
+		notification.style.transition = "opacity 0.5s";
+		notification.style.opacity = "0";
+		setTimeout(() => notification.remove(), 500);
+	}, 3000);
+
+	showFloatingPanel();
 }
 
+// Show reflection questions
 function showFloatingPanel() {
+	if (document.getElementById("yt-qa-panel")) return;
+
 	const panel = document.createElement("div");
-	panel.textContent = "✨ Reflection Questions Coming...";
-	panel.style.position = "fixed";
-	panel.style.top = "80px";
-	panel.style.right = "20px";
-	panel.style.background = "#fffae6";
-	panel.style.border = "1px solid #ccc";
-	panel.style.padding = "12px 16px";
-	panel.style.borderRadius = "12px";
-	panel.style.fontWeight = "bold";
-	panel.style.zIndex = 10000;
-	panel.style.boxShadow = "0 2px 6px rgba(0,0,0,0.15)";
+	panel.id = "yt-qa-panel";
+	panel.style = `
+		position: fixed;
+		top: 50px;
+		right: 50px;
+		width: 480px;
+		max-height: 90vh;
+		opacity: 95%;
+		background: #273F4F;
+		backdrop-filter: blur(10px);
+		border: 2px solid black;
+		border-radius: 12px;
+		padding: 20px;
+		z-index: 10001;
+		overflow-y: auto;
+		color: white;
+		font-size: 16px;
+	`;
+
+	panel.innerHTML = `
+		<div style="font-size: 22px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+			<strong>🧠 Learning Checkpoint</strong>
+			<button id="yt-qa-close" style="border:none;background:none;font-size:24px; color:red;cursor:pointer;">🗙</button>
+		</div>
+		<div id="yt-qa-questions">⏳ Loading questions...</div>
+	`;
 	document.body.appendChild(panel);
-	setTimeout(() => panel.remove(), 5000);
-}
 
-async function monitorVideoChanges() {
-	setInterval(async () => {
-		const videoId = getVideoId();
-		const video = document.querySelector("video");
+	document.getElementById("yt-qa-close").onclick = () => panel.remove();
 
-		if (!videoId || !video) return;
+	fetch(`${BASE_URL}/api/questions`)
+		.then((res) => res.json())
+		.then((data) => {
+			const container = document.getElementById("yt-qa-questions");
+			container.innerHTML = "";
 
-		if (videoId !== lastSentVideoId) {
-			try {
-				const apiKey = await extractYoutubeApiKey(videoId);
-				await sendVideoIdToServer(videoId, apiKey);
-				lastSentVideoId = videoId;
-			} catch (err) {
-				console.error("Error during video ID send:", err);
+			if (!data.questions || data.questions.length === 0) {
+				container.innerHTML = "<p>No questions found.</p>";
+				return;
 			}
-		}
-	}, 5000);
+
+			data.questions.forEach((q) => {
+				const qDiv = document.createElement("div");
+				qDiv.style =
+					"margin-bottom: 24px; border-bottom: 1px solid #444; padding-bottom: 12px;";
+
+				const optionsHtml = q.options
+					.map(
+						(opt, i) => `
+						<label style="display:block;margin:4px 0;cursor:pointer;">
+							<input type="radio" name="q${q.id}" value="${opt}" data-answer="${q.answer}" style="margin-right:8px;">
+							${opt}
+						</label>`
+					)
+					.join("");
+
+				qDiv.innerHTML = `
+					<div style="font-weight:bold; margin-bottom: 6px;">Q${q.id}: ${q.question}</div>
+					<div>${optionsHtml}</div>
+					<div style="margin-top: 6px; font-size: 14px; color: #ccc;"><em>Difficulty: ${q.difficulty}</em></div>
+					<div id="explanation-${q.id}" style="margin-top:8px; display:none; background:#1a2c38; padding:10px; border-radius:6px; font-size:14px;"></div>
+				`;
+
+				setTimeout(() => {
+					qDiv.querySelectorAll(`input[name="q${q.id}"]`).forEach((radio) => {
+						radio.addEventListener("change", () => {
+							const explanationBox = document.getElementById(
+								`explanation-${q.id}`
+							);
+							if (radio.value === radio.dataset.answer) {
+								explanationBox.style.display = "block";
+								explanationBox.style.color = "#6afc94";
+								explanationBox.innerHTML = `✅ Correct!<br>${q.explanation}`;
+							} else {
+								explanationBox.style.display = "block";
+								explanationBox.style.color = "#ff8e8e";
+								explanationBox.innerHTML = `❌ Incorrect.<br>💡 ${q.explanation}`;
+							}
+						});
+					});
+				}, 0);
+
+				container.appendChild(qDiv);
+			});
+		})
+		.catch((err) => {
+			console.error("Error loading questions:", err);
+			document.getElementById("yt-qa-questions").innerHTML =
+				"<p style='color:red;'>❌ Failed to load questions.</p>";
+		});
 }
 
-function setupAutoPause() {
-	const video = document.querySelector("video");
-	if (!video) return;
+// Pause logic
+function startPauseTimer(intervalMs) {
+	clearTimeout(pauseTimer);
+	pauseTimer = setTimeout(() => {
+		if (currentVideo && !currentVideo.paused) {
+			const intervalMinutes = intervalMs / 60000;
+			const playbackPosition = currentVideo.currentTime;
 
-	setInterval(() => {
-		if (!video.paused) {
-			video.pause();
-			showPauseNotification(pauseInterval / 60000);
-			showFloatingPanel();
+			currentVideo.pause();
+			showPauseNotification(intervalMinutes);
+
+			const videoId = getCurrentVideoId();
+			if (videoId)
+				sendPauseEventToServer(videoId, intervalMinutes, playbackPosition);
 		}
-	}, pauseInterval);
+	}, intervalMs);
 }
 
-// Initialize
-window.addEventListener("yt-navigate-finish", () => {
-	monitorVideoChanges();
-	setupAutoPause();
-});
+// Setup video event listeners
+function setupVideoListeners() {
+	if (!currentVideo) return;
 
-if (document.readyState === "complete") {
-	monitorVideoChanges();
-	setupAutoPause();
-} else {
-	window.addEventListener("load", () => {
-		monitorVideoChanges();
-		setupAutoPause();
+	currentVideo.removeEventListener("play", handleVideoPlay);
+	currentVideo.removeEventListener("pause", handleVideoPause);
+
+	currentVideo.addEventListener("play", handleVideoPlay);
+	currentVideo.addEventListener("pause", handleVideoPause);
+}
+
+function handleVideoPlay() {
+	lastPlayTimestamp = Date.now();
+	chrome.storage.local.get(["pauseInterval", "extensionEnabled"], (data) => {
+		if (data.extensionEnabled && data.pauseInterval) {
+			startPauseTimer(data.pauseInterval * 60000);
+		}
 	});
 }
+
+function handleVideoPause() {
+	clearTimeout(pauseTimer);
+}
+
+// Watch for SPA URL changes
+function monitorVideoChanges() {
+	const currentId = getCurrentVideoId();
+
+	if (currentId && currentId !== lastVideoId) {
+		lastVideoId = currentId;
+		sendVideoIdToServer(currentId);
+		clearTimeout(pauseTimer);
+
+		currentVideo = document.querySelector("video");
+		if (currentVideo) {
+			setupVideoListeners();
+			if (!currentVideo.paused) handleVideoPlay();
+		}
+	}
+}
+
+// Setup on load
+currentVideo = document.querySelector("video");
+if (currentVideo) {
+	setupVideoListeners();
+	if (!currentVideo.paused) handleVideoPlay();
+}
+
+setInterval(monitorVideoChanges, 1000);
+
+// Chrome storage listener (toggle / interval change)
+chrome.storage.onChanged.addListener((changes) => {
+	if (changes.pauseInterval || changes.extensionEnabled) {
+		if (currentVideo && !currentVideo.paused) {
+			clearTimeout(pauseTimer);
+			if (changes.extensionEnabled?.newValue !== false) {
+				chrome.storage.local.get(["pauseInterval"], (data) => {
+					const elapsed = Date.now() - lastPlayTimestamp;
+					const remaining = data.pauseInterval * 60000 - elapsed;
+
+					if (remaining > 0) {
+						startPauseTimer(remaining);
+					} else {
+						currentVideo.pause();
+						startPauseTimer(data.pauseInterval * 60000);
+					}
+				});
+			}
+		}
+	}
+});
+
+// Manual update (from popup)
+chrome.runtime.onMessage.addListener((message) => {
+	if (message.type === "INTERVAL_CHANGED") {
+		if (currentVideo && !currentVideo.paused) {
+			clearTimeout(pauseTimer);
+			chrome.storage.local.get(
+				["pauseInterval", "extensionEnabled"],
+				(data) => {
+					if (data.extensionEnabled && data.pauseInterval) {
+						const elapsed = Date.now() - lastPlayTimestamp;
+						const remaining = data.pauseInterval * 60000 - elapsed;
+
+						if (remaining > 0) {
+							startPauseTimer(remaining);
+						} else {
+							currentVideo.pause();
+							startPauseTimer(data.pauseInterval * 60000);
+						}
+					}
+				}
+			);
+		}
+	}
+});
