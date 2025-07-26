@@ -4,6 +4,7 @@ let lastVideoId = null;
 let pauseTimer = null;
 let lastPlayTimestamp = 0;
 let currentVideo = null;
+const BASE_URL = "https://sand-recet-hackathon.onrender.com";
 
 // Extract video ID from URL
 function getCurrentVideoId() {
@@ -15,7 +16,7 @@ function getCurrentVideoId() {
 function sendVideoIdToServer(videoId) {
 	console.log("Sending videoId to server:", videoId);
 
-	fetch("http://localhost:3000/api/transcript", {
+	fetch(`${BASE_URL}/api/transcript`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ videoId }),
@@ -40,7 +41,7 @@ function sendPauseEventToServer(videoId, intervalMinutes, playbackPosition) {
 		playbackPosition,
 	});
 
-	fetch("http://localhost:3000/api/pause-event", {
+	fetch(`${BASE_URL}/api/pause-event`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({
@@ -307,7 +308,7 @@ function showFloatingPanel() {
 	};
 
 	// 🔽 Fetch questions from your Express backend
-	fetch("http://localhost:3000/api/questions")
+	fetch(`${BASE_URL}/api/questions`)
 		.then((res) => res.json())
 		.then((data) => {
 			const container = document.getElementById("yt-qa-questions");
