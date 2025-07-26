@@ -60,7 +60,7 @@ app.post("/api/transcript", async (req, res) => {
 		return res.status(400).json({ error: "videoId and apiKey are required." });
 	}
 	try {
-		const transcript = await getYoutubeTranscript(videoId, apiKey);
+		const transcript = await getYoutubeTranscript(videoId, "en", apiKey); // ✅ FIXED
 
 		const formatted = transcript
 			.map(
@@ -116,7 +116,8 @@ app.post("/api/questions", async (req, res) => {
 	}
 
 	try {
-		const transcript = await getYoutubeTranscript(videoId, "en", apiKey);
+		const transcript = await getYoutubeTranscript(videoId, "en", apiKey); // ✅ FIXED
+
 		// continue with your question-generation logic...
 		res.json({ transcript }); // or whatever you use
 	} catch (err) {
