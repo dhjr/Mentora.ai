@@ -117,14 +117,7 @@ app.get("/api/questions", async (req, res) => {
 		res.status(500).json({ error: "Failed to load questions" });
 	}
 });
-<<<<<<< HEAD
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
 	console.log(`✅ Server is running on port ${PORT}`);
-=======
-
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-	console.log(`Server listening on port ${PORT}`);
->>>>>>> df2134f7ee6566bde06c6cb90238aacf01d3558b
 });
