@@ -17,7 +17,7 @@ function sendVideoIdToServer(videoId) {
 	fetch(`${BASE_URL}/api/transcript`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ videoId }),
+		body: JSON.stringify({ videoId, apiKey }),
 	})
 		.then((res) => {
 			if (!res.ok) throw new Error(`Server error: ${res.status}`);

@@ -54,12 +54,13 @@ app.post("/api/pause-event", async (req, res) => {
 /////////
 
 app.post("/api/transcript", async (req, res) => {
-	const { videoId } = req.body;
+	const { videoId, apiKey } = req.body;
 	console.log("Received videoId on server:", videoId);
-	if (!videoId) return res.status(400).json({ error: "No videoId provided" });
-
+	if (!videoId || !apiKey) {
+		return res.status(400).json({ error: "videoId and apiKey are required." });
+	}
 	try {
-		const transcript = await getYoutubeTranscript(videoId, "en");
+		const transcript = await getYoutubeTranscript(videoId, apiKey);
 
 		const formatted = transcript
 			.map(
