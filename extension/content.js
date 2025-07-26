@@ -371,3 +371,27 @@ function showFloatingPanel() {
 				"<p style='color:red;'>❌ Failed to load questions.</p>";
 		});
 }
+
+async function extractYoutubeApiKey(videoId) {
+	const html = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+		headers: {
+			"User-Agent":
+				"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0 Safari/537.36",
+		},
+	}).then((res) => res.text());
+
+	const match = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+	if (!match) throw new Error("INNERTUBE_API_KEY not found.");
+	return match[1];
+}
+
+const apiKey = await extractYoutubeApiKey(videoId);
+
+await fetch("https://sand-recet-hackathon-final.onrender.com/api/questions", {
+	method: "POST",
+	headers: { "Content-Type": "application/json" },
+	body: JSON.stringify({
+		videoId,
+		apiKey,
+	}),
+});

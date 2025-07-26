@@ -1,4 +1,3 @@
-// getTranscript.js
 import fetch from "node-fetch";
 import { parseStringPromise } from "xml2js";
 
@@ -6,16 +5,16 @@ import { parseStringPromise } from "xml2js";
  * Get captions for a given YouTube video and language (default: English).
  * @param {string} videoId - YouTube video ID
  * @param {string} language - Language code, e.g., "en", "hi"
+ * @param {string} apiKey - YouTube INNERTUBE_API_KEY (must be provided from client)
  * @returns {Promise<Array<{ caption: string, startTime: number, endTime: number }>>}
  */
-export default async function getYoutubeTranscript(videoId, language = "en") {
+export default async function getYoutubeTranscript(
+	videoId,
+	language = "en",
+	apiKey
+) {
+	if (!apiKey) throw new Error("INNERTUBE_API_KEY is required.");
 	console.log("Transcript fetched for:", videoId);
-	const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
-	const html = await fetch(videoUrl).then((res) => res.text());
-
-	const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
-	if (!apiKeyMatch) throw new Error("INNERTUBE_API_KEY not found.");
-	const apiKey = apiKeyMatch[1];
 
 	const playerData = await fetch(
 		`https://www.youtube.com/youtubei/v1/player?key=${apiKey}`,

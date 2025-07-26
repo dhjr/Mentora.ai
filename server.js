@@ -107,17 +107,19 @@ app.post("/api/transcript", async (req, res) => {
 // 	});
 // });
 
-app.get("/api/questions", async (req, res) => {
-	try {
-		const data = await fs.readFile("result.json", "utf-8");
-		const questions = JSON.parse(data);
-		res.json(questions);
-	} catch (err) {
-		console.error("Error reading result.json:", err);
-		res.status(500).json({ error: "Failed to load questions" });
+app.post("/api/questions", async (req, res) => {
+	const { videoId, apiKey } = req.body;
+
+	if (!videoId || !apiKey) {
+		return res.status(400).json({ error: "videoId and apiKey are required" });
 	}
-});
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-	console.log(`✅ Server is running on port ${PORT}`);
+
+	try {
+		const transcript = await getYoutubeTranscript(videoId, "en", apiKey);
+		// continue with your question-generation logic...
+		res.json({ transcript }); // or whatever you use
+	} catch (err) {
+		console.error("Transcript fetch error:", err.message);
+		res.status(500).json({ error: err.message });
+	}
 });
