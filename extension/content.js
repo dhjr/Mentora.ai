@@ -1,5 +1,5 @@
 console.log(" content.js loaded");
-
+const SERVER_URL = "https://sand-recet-hackathon-final.onrender.com";
 let lastVideoId = null;
 let pauseTimer = null;
 let lastPlayTimestamp = 0;
