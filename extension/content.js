@@ -1,5 +1,3 @@
-console.log(" content.js loaded");
-const SERVER_URL = "https://sand-recet-hackathon-final.onrender.com";
 let lastVideoId = null;
 let pauseTimer = null;
 let lastPlayTimestamp = 0;
@@ -387,7 +385,7 @@ async function extractYoutubeApiKey(videoId) {
 
 const apiKey = await extractYoutubeApiKey(videoId);
 
-await fetch("https://sand-recet-hackathon-final.onrender.com/api/questions", {
+await fetch(`${BASE_URL}/api/questions`, {
 	method: "POST",
 	headers: { "Content-Type": "application/json" },
 	body: JSON.stringify({

@@ -3,7 +3,10 @@
 	"name": "YouTube Learning Helper - Render",
 	"version": "1.0",
 	"permissions": ["activeTab", "scripting", "storage"],
-	"host_permissions": ["https://*.youtube.com/*", "http://localhost:3000/*"],
+	"host_permissions": [
+		"https://*.youtube.com/*",
+		"https://sand-recet-hackathon.onrender.com/*"
+	],
 	"background": {
 		"service_worker": "background.js",
 		"type": "module"
