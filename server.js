@@ -55,7 +55,7 @@ app.post("/api/pause-event", async (req, res) => {
 
 app.post("/api/transcript", async (req, res) => {
 	const { videoId, apiKey } = req.body;
-	console.log("Received videoId on server:", videoId);
+	console.log("🎯 Received body:", req.body); // <--- Add this
 	if (!videoId || !apiKey) {
 		return res.status(400).json({ error: "videoId and apiKey are required." });
 	}

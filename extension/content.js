@@ -22,28 +22,24 @@ async function extractYoutubeApiKey(videoId) {
 }
 
 async function sendVideoIdToServer(videoId, apiKey) {
-	const video = document.querySelector("video");
-	const currentTime = video?.currentTime || 0;
+	console.log("📤 Sending to server:", videoId, apiKey);
 
 	try {
-		const res = await fetch(
+		const response = await fetch(
 			"https://sand-recet-hackathon.onrender.com/api/transcript",
 			{
 				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					videoId,
-					pauseTime: Date.now(),
-					position: currentTime,
-					apiKey, // ✅ Now correctly passed
-				}),
+				headers: {
+					"Content-Type": "application/json",
+				},
+				body: JSON.stringify({ videoId, apiKey }),
 			}
 		);
 
-		const data = await res.json();
-		console.log("Transcript result:", data);
+		const result = await response.json();
+		console.log("✅ Server response:", result);
 	} catch (err) {
-		console.error("Failed to send video ID to server:", err);
+		console.error("❌ Error during video ID send:", err);
 	}
 }
 
