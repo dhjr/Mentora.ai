@@ -1,5 +1,5 @@
 let lastSentVideoId = null;
-let pauseInterval = 2 * 60 * 1000; // 2 minutes in milliseconds
+let pauseInterval = 0.5 * 60 * 1000; // 2 minutes in milliseconds
 
 function getVideoId() {
 	const urlParams = new URLSearchParams(window.location.search);
@@ -17,6 +17,7 @@ async function extractYoutubeApiKey(videoId) {
 	const html = await response.text();
 	const apiKey = extractYoutubeApiKeyFromHtml(html);
 	if (!apiKey) throw new Error("INNERTUBE_API_KEY not found");
+	console.log("Sending to server:", { videoId, apiKey });
 	return apiKey;
 }
 
