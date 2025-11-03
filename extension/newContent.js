@@ -13,54 +13,60 @@ let lastPlayTimestamp = 0;
 let currentVideo = null;
 const BASE_URL = "http://localhost:3000";
 
-// ❌ REMOVED this — popup button isn't in page DOM
-// document.getElementById("execute").addEventListener(...);
-
 // ---- Utility: get current video ID ----
 function getCurrentVideoId() {
   const url = new URL(window.location.href);
   return url.searchParams.get("v");
 }
 
-// ---- Pause event logic ----
-function sendPauseEventToServer(videoId, intervalMinutes, playbackPosition) {
-  console.log("📡 Sending pause event:", {
-    videoId,
-    intervalMinutes,
-    playbackPosition,
-  });
-
-  fetch(`${BASE_URL}/api/pause-event`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      videoId,
-      interval: intervalMinutes,
-      pauseTime: playbackPosition,
-    }),
-  })
-    .then((res) => res.json())
-    .then((data) => console.log("✅ Pause event recorded:", data))
-    .catch((err) => console.error("❌ Error sending pause event:", err));
+function safeClearTimer() {
+  try {
+    clearTimeout(pauseTimer);
+  } catch (e) {
+    console.warn("⚠️ Could not clear pause timer:", e);
+  }
 }
 
-// ---- UI helpers ----
-function showPauseNotification(minutes) {
-  const notification = document.createElement("div");
-  notification.id = "notification";
-  notification.innerHTML = `
-    <div class="title">⏸️ Auto-Paused</div>
-    <div>Video paused after ${minutes} minutes</div>
-  `;
-  document.body.appendChild(notification);
+async function handleAutoPause(intervalMinutes, playbackPosition) {
+  const videoId = getCurrentVideoId();
+  if (!videoId) return;
 
-  setTimeout(() => {
-    notification.style.transition = "opacity 0.5s";
-    notification.style.opacity = "0";
-    setTimeout(() => notification.remove(), 500);
-  }, 3000);
+  try {
+    console.log("⏸️ Auto-paused at:", playbackPosition, "seconds");
 
-  showFloatingPanel();
+    // 1️⃣ Fetch transcript
+    const transcript = await getYoutubeTranscript(videoId, "en");
+    console.log("🧠 Full transcript fetched:", transcript.length, "entries");
+
+    // 2️⃣ Filter transcript up to current playback time
+    const filteredTranscript = transcript.filter(
+      (entry) => entry.start <= playbackPosition
+    );
+    console.log(
+      `✂️ Trimmed transcript to ${
+        filteredTranscript.length
+      } entries (0s → ${playbackPosition.toFixed(2)}s)`
+    );
+
+    // 3️⃣ Send filtered data to Gemini endpoint
+    const response = await fetch(`${BASE_URL}/api/gemini`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemPrompt:
+          "Here is the YouTube transcript data up to the pause point. Generate 5 MCQs in JSON format with id, question, and answer fields only.",
+        data: filteredTranscript,
+      }),
+    });
+
+    if (!response.ok)
+      throw new Error(`Gemini API failed: ${response.statusText}`);
+
+    const result = await response.json();
+    console.log("🤖 Gemini MCQs:", result.response);
+  } catch (error) {
+    console.error("❌ Auto-pause Gemini processing failed:", error);
+  }
 }
 
 function showFloatingPanel() {
@@ -137,28 +143,60 @@ function showFloatingPanel() {
     });
 }
 
-// ---- Pause logic ----
 function startPauseTimer(intervalMs) {
-  clearTimeout(pauseTimer);
-  pauseTimer = setTimeout(() => {
-    if (currentVideo && !currentVideo.paused) {
-      const intervalMinutes = intervalMs / 60000;
-      const playbackPosition = currentVideo.currentTime;
+  safeClearTimer();
+  console.log("⏳ Starting new pause timer for", intervalMs / 1000, "seconds");
 
-      currentVideo.pause();
-      showPauseNotification(intervalMinutes);
+  pauseTimer = setTimeout(async () => {
+    currentVideo = document.querySelector("video"); // Refresh reference
+    if (!currentVideo) return console.warn("⚠️ No video element found");
+    if (currentVideo.paused) return console.log("▶️ Already paused, skipping");
 
-      const videoId = getCurrentVideoId();
-      if (videoId)
-        sendPauseEventToServer(videoId, intervalMinutes, playbackPosition);
+    // Try to pause the video
+    currentVideo.pause();
+    await new Promise((r) => setTimeout(r, 100)); // allow DOM update
+
+    // Fallback in case pause() fails
+    if (!currentVideo.paused) {
+      console.log("🔁 Fallback: clicking YouTube play/pause button");
+      document.querySelector(".ytp-play-button")?.click();
     }
+
+    console.log("⏸️ Video paused at", currentVideo.currentTime);
+
+    const intervalMinutes = intervalMs / 60000;
+    await handleAutoPause(intervalMinutes, currentVideo.currentTime);
   }, intervalMs);
 }
 
-// ---- Video event handlers ----
+// ---- Video Event Handlers ----
+function handleVideoPlay() {
+  safeClearTimer();
+  lastPlayTimestamp = Date.now();
+
+  chrome.storage.local.get(["pauseInterval", "extensionEnabled"], (data) => {
+    if (!data.pauseInterval) return;
+
+    const intervalMs = data.pauseInterval * 60000;
+    console.log(
+      "▶️ Video playing — next auto-pause in",
+      intervalMs / 1000,
+      "seconds"
+    );
+    startPauseTimer(intervalMs);
+  });
+}
+
+function handleVideoPause() {
+  console.log("⏸️ Video manually paused — timer cleared");
+  safeClearTimer();
+}
+
+// ---- Video Setup ----
 function setupVideoListeners() {
   if (!currentVideo) return;
 
+  // Remove any previous listeners to avoid duplicates
   currentVideo.removeEventListener("play", handleVideoPlay);
   currentVideo.removeEventListener("pause", handleVideoPause);
 
@@ -166,33 +204,31 @@ function setupVideoListeners() {
   currentVideo.addEventListener("pause", handleVideoPause);
 }
 
-function handleVideoPlay() {
-  lastPlayTimestamp = Date.now();
-  chrome.storage.local.get(["pauseInterval", "extensionEnabled"], (data) => {
-    if (data.extensionEnabled && data.pauseInterval) {
-      startPauseTimer(data.pauseInterval * 60000);
-    }
-  });
-}
-
-function handleVideoPause() {
-  clearTimeout(pauseTimer);
-}
-
 // ---- Monitor SPA navigation ----
 function monitorVideoChanges() {
-  const currentId = getCurrentVideoId();
-  if (currentId && currentId !== lastVideoId) {
-    lastVideoId = currentId;
-    clearTimeout(pauseTimer);
+  const videoId = getCurrentVideoId();
+  const videoEl = document.querySelector("video");
 
-    currentVideo = document.querySelector("video");
-    if (currentVideo) {
-      setupVideoListeners();
-      if (!currentVideo.paused) handleVideoPlay();
-    }
+  // Detect new video (YouTube SPA)
+  if (videoId && videoId !== lastVideoId) {
+    console.log("🎬 New video detected:", videoId);
+    lastVideoId = videoId;
+
+    safeClearTimer();
+    currentVideo = videoEl;
+    if (currentVideo) setupVideoListeners();
+  }
+
+  // If the <video> element was replaced in DOM
+  if (videoEl && videoEl !== currentVideo) {
+    console.log("♻️ Video element replaced — updating reference");
+    currentVideo = videoEl;
+    setupVideoListeners();
   }
 }
+
+// Keep checking for video changes (YouTube’s dynamic navigation)
+setInterval(monitorVideoChanges, 1000);
 
 // ---- Init ----
 currentVideo = document.querySelector("video");
@@ -201,13 +237,15 @@ if (currentVideo) {
   if (!currentVideo.paused) handleVideoPlay();
 }
 
-setInterval(monitorVideoChanges, 1000);
-
 // ---- Storage change listener ----
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.pauseInterval || changes.extensionEnabled) {
     if (currentVideo && !currentVideo.paused) {
-      clearTimeout(pauseTimer);
+      try {
+        clearTimeout(pauseTimer);
+      } catch (e) {
+        console.warn("⚠️ Could not clear pause timer:", e);
+      }
       if (changes.extensionEnabled?.newValue !== false) {
         chrome.storage.local.get(["pauseInterval"], (data) => {
           const elapsed = Date.now() - lastPlayTimestamp;
@@ -233,15 +271,43 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
       const videoId = getCurrentVideoId();
       if (!videoId) throw new Error("No video ID found");
 
+      // Step 1: Get transcript
+      console.log("🧠 Fetching transcript...");
       const transcript = await getYoutubeTranscript(videoId, "en");
-      console.log("✅ Transcript obtained:", transcript);
+      console.log("✅ Transcript obtained:", transcript.slice(0, 3), "...");
 
-      sendResponse({ success: true, transcript });
+      // Step 2: Send transcript to Gemini API
+      console.log("📤 Sending transcript to Gemini endpoint...");
+      const response = await fetch(`${BASE_URL}/api/gemini`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemPrompt: "Generate 5 quiz questions from this transcript.",
+          data: transcript,
+        }),
+      });
+
+      if (!response.ok) throw new Error(`Gemini API error: ${response.status}`);
+
+      const result = await response.json();
+
+      // Step 3: Log output to console
+      console.log("🤖 Gemini Response:", result.response);
+
+      sendResponse({ success: true, result: result.response });
     } catch (err) {
-      console.error("❌ Error fetching transcript:", err);
+      console.error("❌ Error fetching transcript or Gemini data:", err);
       sendResponse({ success: false, error: err.message });
     }
   }
 
-  return true; // keep sendResponse alive
+  if (message.type === "INTERVAL_CHANGED") {
+    chrome.storage.local.get(["pauseInterval"], (data) => {
+      safeClearTimer();
+      if (currentVideo && !currentVideo.paused) {
+        startPauseTimer(data.pauseInterval * 60000);
+      }
+    });
+  }
+  return true; // keep sendResponse alive for async
 });
