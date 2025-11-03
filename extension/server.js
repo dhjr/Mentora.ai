@@ -2,7 +2,13 @@ import express from "express";
 import cors from "cors";
 import getYoutubeTranscript from "./getTranscript.js";
 import fs from "fs/promises";
+import "dotenv/config";
+import { processWithGemini } from "./gemini.js";
 const app = express();
+console.log(
+  "🔑 Gemini Key Loaded:",
+  process.env.GEMINI_API_KEY ? "✅ Yes" : "❌ Missing"
+);
 
 app.use(
   cors({
@@ -65,6 +71,16 @@ app.get("/api/questions", async (req, res) => {
   } catch (err) {
     console.error("❌ Error reading result.json:", err);
     res.status(500).json({ error: "Could not read questions file." });
+  }
+});
+
+app.post("/api/gemini", async (req, res) => {
+  try {
+    const { systemPrompt, data } = req.body;
+    const aiResponse = await processWithGemini(systemPrompt, data);
+    res.json({ success: true, response: aiResponse });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 
