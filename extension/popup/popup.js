@@ -1,6 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
   const executeBtn = document.getElementById("execute");
-
+  if (!executeBtn) return;
   executeBtn.addEventListener("click", async () => {
     console.log("▶️ Execute clicked");
 

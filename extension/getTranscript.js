@@ -58,35 +58,12 @@ export default async function getYoutubeTranscript(videoId, language = "en") {
     return { text, start, duration };
   });
 
-  return transcript;
-}
-
-// Test run
-(async () => {
   try {
-    const videoId = "oRdxUFDoQe0"; // Replace dynamically if needed
-    const transcript = await getYoutubeTranscript(videoId, "en");
-
     console.log("✅ Transcript obtained:");
-    transcript.forEach((item, i) => {
-      console.log(`#${i + 1}`, item);
-    });
-
-    // Save as file
-    const blob = new Blob([JSON.stringify(transcript, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "transcript.json";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  } catch (err) {
+    console.table(transcript); // neat console output
+  } catch {
     console.error("❌ Error fetching transcript:", err);
   }
-})();
 
-
+  return transcript;
+}

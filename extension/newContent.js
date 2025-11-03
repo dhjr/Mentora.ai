@@ -1,50 +1,34 @@
 let getYoutubeTranscript, sendTranscriptToSupabase;
 
+// Dynamically import helper modules
 (async () => {
   const transcriptModule = await import(
-    chrome.runtime.getURL("../getTranscript.js")
+    chrome.runtime.getURL("./getTranscript.js")
   );
   const supabaseModule = await import(
-    chrome.runtime.getURL("../sendToSupabase.js")
+    chrome.runtime.getURL("./sendToSupabase.js")
   );
-  getYoutubeTranscript = transcriptModule.getYoutubeTranscript;
+  getYoutubeTranscript = transcriptModule.default;
   sendTranscriptToSupabase = supabaseModule.sendTranscriptToSupabase;
 })();
 
+// ---- Variables and constants ----
 let lastVideoId = null;
 let pauseTimer = null;
 let lastPlayTimestamp = 0;
 let currentVideo = null;
 const BASE_URL = "http://localhost:3000";
 
-document.getElementById("execute").addEventListener("click", async () => {
-  try {
-    console.log("▶️ Fetching transcript...");
+// ❌ REMOVED this — popup button isn't in page DOM
+// document.getElementById("execute").addEventListener(...);
 
-    // 1️⃣ Extract video ID from current URL
-    const url = new URL(window.location.href);
-    const videoId = url.searchParams.get("v");
+// ---- Utility: get current video ID ----
+function getCurrentVideoId() {
+  const url = new URL(window.location.href);
+  return url.searchParams.get("v");
+}
 
-    if (!videoId) {
-      alert("❌ No video ID found in URL.");
-      return;
-    }
-
-    // 2️⃣ Get transcript
-    const transcript = await getYoutubeTranscript(videoId, "en");
-    console.log("✅ Transcript obtained:", transcript);
-
-    // 3️⃣ Send to Supabase
-    console.log("📤 Sending to Supabase...");
-    const response = await sendTranscriptToSupabase(transcript);
-
-    console.log("✅ Supabase response:", response);
-  } catch (err) {
-    console.error("❌ Error during execution:", err);
-  }
-});
-
-// Send pause event to backend
+// ---- Pause event logic ----
 function sendPauseEventToServer(videoId, intervalMinutes, playbackPosition) {
   console.log("📡 Sending pause event:", {
     videoId,
@@ -62,22 +46,18 @@ function sendPauseEventToServer(videoId, intervalMinutes, playbackPosition) {
     }),
   })
     .then((res) => res.json())
-    .then((data) => {
-      console.log("✅ Pause event recorded:", data);
-    })
-    .catch((err) => {
-      console.error("❌ Error sending pause event:", err);
-    });
+    .then((data) => console.log("✅ Pause event recorded:", data))
+    .catch((err) => console.error("❌ Error sending pause event:", err));
 }
 
-// Show notification + reflection panel
+// ---- UI helpers ----
 function showPauseNotification(minutes) {
   const notification = document.createElement("div");
   notification.id = "notification";
   notification.innerHTML = `
-  <div class="title">⏸️ Auto-Paused</div>
-  <div>Video paused after ${minutes} minutes</div>
-`;
+    <div class="title">⏸️ Auto-Paused</div>
+    <div>Video paused after ${minutes} minutes</div>
+  `;
   document.body.appendChild(notification);
 
   setTimeout(() => {
@@ -89,19 +69,18 @@ function showPauseNotification(minutes) {
   showFloatingPanel();
 }
 
-// Show reflection questions
 function showFloatingPanel() {
   if (document.getElementById("yt-qa-panel")) return;
 
   const panel = document.createElement("div");
   panel.id = "yt-qa-panel";
   panel.innerHTML = `
-  <div class="panel-header">
-    <strong>🧠 Learning Checkpoint</strong>
-    <button id="yt-qa-close">🗙</button>
-  </div>
-  <div id="yt-qa-questions">⏳ Loading questions...</div>
-`;
+    <div class="panel-header">
+      <strong>🧠 Learning Checkpoint</strong>
+      <button id="yt-qa-close">🗙</button>
+    </div>
+    <div id="yt-qa-questions">⏳ Loading questions...</div>
+  `;
   document.body.appendChild(panel);
 
   document.getElementById("yt-qa-close").onclick = () => panel.remove();
@@ -112,7 +91,7 @@ function showFloatingPanel() {
       const container = document.getElementById("yt-qa-questions");
       container.innerHTML = "";
 
-      if (!data.questions || data.questions.length === 0) {
+      if (!data.questions?.length) {
         container.innerHTML = "<p>No questions found.</p>";
         return;
       }
@@ -123,36 +102,33 @@ function showFloatingPanel() {
 
         const optionsHtml = q.options
           .map(
-            (opt, i) => `
-						<label style="display:block;margin:4px 0;cursor:pointer;">
-							<input type="radio" name="q${q.id}" value="${opt}" data-answer="${q.answer}" style="margin-right:8px;">
-							${opt}
-						</label>`
+            (opt) => `
+              <label style="display:block;margin:4px 0;cursor:pointer;">
+                <input type="radio" name="q${q.id}" value="${opt}" data-answer="${q.answer}" style="margin-right:8px;">
+                ${opt}
+              </label>`
           )
           .join("");
 
         qDiv.innerHTML = `
-					<div class="question-title">Q${q.id}: ${q.question}</div>
-					<div>${optionsHtml}</div>
-					<div class="difficulty">Difficulty: ${q.difficulty}</div>
-					<div id="explanation-${q.id}" class="explanation-box"></div>
-				`;
+          <div class="question-title">Q${q.id}: ${q.question}</div>
+          <div>${optionsHtml}</div>
+          <div class="difficulty">Difficulty: ${q.difficulty}</div>
+          <div id="explanation-${q.id}" class="explanation-box"></div>
+        `;
 
         setTimeout(() => {
           qDiv.querySelectorAll(`input[name="q${q.id}"]`).forEach((radio) => {
             radio.addEventListener("change", () => {
-              const explanationBox = document.getElementById(
-                `explanation-${q.id}`
-              );
+              const box = document.getElementById(`explanation-${q.id}`);
               if (radio.value === radio.dataset.answer) {
-                explanationBox.style.display = "block";
-                explanationBox.style.color = "#6afc94";
-                explanationBox.innerHTML = `✅ Correct!<br>${q.explanation}`;
+                box.style.color = "#6afc94";
+                box.innerHTML = `✅ Correct!<br>${q.explanation}`;
               } else {
-                explanationBox.style.display = "block";
-                explanationBox.style.color = "#ff8e8e";
-                explanationBox.innerHTML = `❌ Incorrect.<br>💡 ${q.explanation}`;
+                box.style.color = "#ff8e8e";
+                box.innerHTML = `❌ Incorrect.<br>💡 ${q.explanation}`;
               }
+              box.style.display = "block";
             });
           });
         }, 0);
@@ -167,7 +143,7 @@ function showFloatingPanel() {
     });
 }
 
-// Pause logic
+// ---- Pause logic ----
 function startPauseTimer(intervalMs) {
   clearTimeout(pauseTimer);
   pauseTimer = setTimeout(() => {
@@ -185,7 +161,7 @@ function startPauseTimer(intervalMs) {
   }, intervalMs);
 }
 
-// Setup video event listeners
+// ---- Video event handlers ----
 function setupVideoListeners() {
   if (!currentVideo) return;
 
@@ -209,13 +185,11 @@ function handleVideoPause() {
   clearTimeout(pauseTimer);
 }
 
-// Watch for SPA URL changes
+// ---- Monitor SPA navigation ----
 function monitorVideoChanges() {
   const currentId = getCurrentVideoId();
-
   if (currentId && currentId !== lastVideoId) {
     lastVideoId = currentId;
-    // sendVideoIdToServer(currentId);
     clearTimeout(pauseTimer);
 
     currentVideo = document.querySelector("video");
@@ -226,7 +200,7 @@ function monitorVideoChanges() {
   }
 }
 
-// Setup on load
+// ---- Init ----
 currentVideo = document.querySelector("video");
 if (currentVideo) {
   setupVideoListeners();
@@ -235,7 +209,7 @@ if (currentVideo) {
 
 setInterval(monitorVideoChanges, 1000);
 
-// Chrome storage listener (toggle / interval change)
+// ---- Storage change listener ----
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.pauseInterval || changes.extensionEnabled) {
     if (currentVideo && !currentVideo.paused) {
@@ -244,7 +218,6 @@ chrome.storage.onChanged.addListener((changes) => {
         chrome.storage.local.get(["pauseInterval"], (data) => {
           const elapsed = Date.now() - lastPlayTimestamp;
           const remaining = data.pauseInterval * 60000 - elapsed;
-
           if (remaining > 0) {
             startPauseTimer(remaining);
           } else {
@@ -257,52 +230,22 @@ chrome.storage.onChanged.addListener((changes) => {
   }
 });
 
-// Manual update (from popup)
-chrome.runtime.onMessage.addListener((message) => {
-  if (message.type === "INTERVAL_CHANGED") {
-    if (currentVideo && !currentVideo.paused) {
-      clearTimeout(pauseTimer);
-      chrome.storage.local.get(
-        ["pauseInterval", "extensionEnabled"],
-        (data) => {
-          if (data.extensionEnabled && data.pauseInterval) {
-            const elapsed = Date.now() - lastPlayTimestamp;
-            const remaining = data.pauseInterval * 60000 - elapsed;
-
-            if (remaining > 0) {
-              startPauseTimer(remaining);
-            } else {
-              currentVideo.pause();
-              startPauseTimer(data.pauseInterval * 60000);
-            }
-          }
-        }
-      );
-    }
-  }
-
-  // ✅ Add this part to handle Execute button
-  if (message.type === "EXECUTE_FETCH_CAPTIONS") {
-    const videoId = getCurrentVideoId(); // a helper that returns the current YouTube video ID
-    if (videoId) {
-      console.log("🎬 Executing caption fetch for video:", videoId);
-      fetchAndLogCaptions(videoId); // runs the caption-fetching function from Step 1
-    } else {
-      console.warn("⚠️ No video detected on this page.");
-    }
-  }
-});
-
+// ---- Message listener from popup ----
 chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
   if (message.type === "FETCH_TRANSCRIPT") {
-    console.log("📩 Message received from popup");
+    console.log("📩 Popup requested transcript fetch");
 
     try {
-      const url = window.location.href;
-      const videoId = new URLSearchParams(new URL(url).search).get("v");
-      const transcript = await getYoutubeTranscript(videoId);
+      const videoId = getCurrentVideoId();
+      if (!videoId) throw new Error("No video ID found");
 
-      console.log("✅ Transcript:", transcript);
+      const transcript = await getYoutubeTranscript(videoId, "en");
+      console.log("✅ Transcript obtained:", transcript);
+
+      // Optionally send to Supabase
+      // const response = await sendTranscriptToSupabase(transcript);
+      // console.log("✅ Supabase response:", response);
+
       sendResponse({ success: true, transcript });
     } catch (err) {
       console.error("❌ Error fetching transcript:", err);
@@ -310,6 +253,5 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
     }
   }
 
-  // Return true to keep the channel open for async sendResponse
-  return true;
+  return true; // keep sendResponse alive
 });

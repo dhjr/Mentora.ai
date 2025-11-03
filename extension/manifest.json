@@ -7,10 +7,6 @@
     "https://*.youtube.com/*",
     "https://sand-recet-hackathon.onrender.com/*"
   ],
-  "background": {
-    "service_worker": "background.js",
-    "type": "module"
-  },
 
   "action": {
     "default_icon": {
@@ -18,7 +14,7 @@
       "48": "icon.png",
       "128": "icon.png"
     },
-    "default_popup": "popup.html"
+    "default_popup": "popup/popup.html"
   },
 
   "icons": {
@@ -33,6 +29,12 @@
       "matches": ["https://*.youtube.com/*"],
       "css": ["content.css"],
       "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["getTranscript.js", "sendToSupabase.js"],
+      "matches": ["<all_urls>"]
     }
   ]
 }
