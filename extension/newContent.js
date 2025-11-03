@@ -53,8 +53,6 @@ async function handleAutoPause(intervalMinutes, playbackPosition) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        systemPrompt:
-          "Here is the YouTube transcript data up to the pause point. Generate 5 MCQs in JSON format with id, question, and answer fields only.",
         data: filteredTranscript,
       }),
     });
@@ -64,83 +62,168 @@ async function handleAutoPause(intervalMinutes, playbackPosition) {
 
     const result = await response.json();
     console.log("🤖 Gemini MCQs:", result.response);
+    showFloatingPanel(result.response);
   } catch (error) {
     console.error("❌ Auto-pause Gemini processing failed:", error);
   }
 }
 
-function showFloatingPanel() {
-  if (document.getElementById("yt-qa-panel")) return;
+// function showFloatingPanel() {
+//   if (document.getElementById("yt-qa-panel")) return;
 
+//   const panel = document.createElement("div");
+//   panel.id = "yt-qa-panel";
+//   panel.innerHTML = `
+//     <div class="panel-header">
+//       <strong>🧠 Learning Checkpoint</strong>
+//       <button id="yt-qa-close">🗙</button>
+//     </div>
+//     <div id="yt-qa-questions">⏳ Loading questions...</div>
+//   `;
+//   document.body.appendChild(panel);
+
+//   document.getElementById("yt-qa-close").onclick = () => panel.remove();
+
+//   fetch(`${BASE_URL}/api/questions`)
+//     .then((res) => res.json())
+//     .then((data) => {
+//       const container = document.getElementById("yt-qa-questions");
+//       container.innerHTML = "";
+
+//       if (!data.questions?.length) {
+//         container.innerHTML = "<p>No questions found.</p>";
+//         return;
+//       }
+
+//       data.questions.forEach((q) => {
+//         const qDiv = document.createElement("div");
+//         qDiv.classList.add("question-block");
+
+//         const optionsHtml = q.options
+//           .map(
+//             (opt) => `
+//               <label style="display:block;margin:4px 0;cursor:pointer;">
+//                 <input type="radio" name="q${q.id}" value="${opt}" data-answer="${q.answer}" style="margin-right:8px;">
+//                 ${opt}
+//               </label>`
+//           )
+//           .join("");
+
+//         qDiv.innerHTML = `
+//           <div class="question-title">Q${q.id}: ${q.question}</div>
+//           <div>${optionsHtml}</div>
+//           <div class="difficulty">Difficulty: ${q.difficulty}</div>
+//           <div id="explanation-${q.id}" class="explanation-box"></div>
+//         `;
+
+//         setTimeout(() => {
+//           qDiv.querySelectorAll(`input[name="q${q.id}"]`).forEach((radio) => {
+//             radio.addEventListener("change", () => {
+//               const box = document.getElementById(`explanation-${q.id}`);
+//               if (radio.value === radio.dataset.answer) {
+//                 box.style.color = "#6afc94";
+//                 box.innerHTML = `✅ Correct!<br>${q.explanation}`;
+//               } else {
+//                 box.style.color = "#ff8e8e";
+//                 box.innerHTML = `❌ Incorrect.<br>💡 ${q.explanation}`;
+//               }
+//               box.style.display = "block";
+//             });
+//           });
+//         }, 0);
+
+//         container.appendChild(qDiv);
+//       });
+//     })
+//     .catch((err) => {
+//       console.error("Error loading questions:", err);
+//       document.getElementById("yt-qa-questions").innerHTML =
+//         "<p style='color:red;'>❌ Failed to load questions.</p>";
+//     });
+// }
+
+function showFloatingPanel(mcqData) {
+  // Remove existing panel if present
+  const existing = document.getElementById("yt-qa-panel");
+  if (existing) existing.remove();
+
+  // Create base panel
   const panel = document.createElement("div");
   panel.id = "yt-qa-panel";
-  panel.innerHTML = `
-    <div class="panel-header">
-      <strong>🧠 Learning Checkpoint</strong>
-      <button id="yt-qa-close">🗙</button>
-    </div>
-    <div id="yt-qa-questions">⏳ Loading questions...</div>
+  panel.style.cssText = `
+    position: fixed;
+    top: 60px;
+    right: 20px;
+    width: 400px;
+    max-height: 80vh;
+    overflow-y: auto;
+    background: #111;
+    color: #fff;
+    border-radius: 12px;
+    padding: 16px;
+    font-family: 'Montserrat', sans-serif;
+    box-shadow: 0 0 15px rgba(0,0,0,0.4);
+    z-index: 999999;
   `;
+
+  // Header
+  panel.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <strong>🧠 Auto-Pause Quiz</strong>
+      <button id="yt-qa-close" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;">✕</button>
+    </div>
+  `;
+
+  const container = document.createElement("div");
+  panel.appendChild(container);
   document.body.appendChild(panel);
 
   document.getElementById("yt-qa-close").onclick = () => panel.remove();
 
-  fetch(`${BASE_URL}/api/questions`)
-    .then((res) => res.json())
-    .then((data) => {
-      const container = document.getElementById("yt-qa-questions");
-      container.innerHTML = "";
+  // If no data
+  if (!mcqData || !Array.isArray(mcqData) || mcqData.length === 0) {
+    container.innerHTML = "<p>No questions generated.</p>";
+    return;
+  }
 
-      if (!data.questions?.length) {
-        container.innerHTML = "<p>No questions found.</p>";
-        return;
-      }
+  // Render each question
+  mcqData.forEach((q) => {
+    const block = document.createElement("div");
+    block.style.marginBottom = "14px";
+    block.innerHTML = `
+      <div style="font-weight:600;margin-bottom:6px;">Q${q.id}: ${
+      q.question
+    }</div>
+      ${q.options
+        .map(
+          (opt) => `
+          <label style="display:block;margin:4px 0;cursor:pointer;">
+            <input type="radio" name="q${q.id}" value="${opt}" data-answer="${q.answer}" style="margin-right:8px;">
+            ${opt}
+          </label>`
+        )
+        .join("")}
+      <div id="explanation-${
+        q.id
+      }" style="display:none;margin-top:4px;padding:6px;border-radius:6px;font-size:13px;"></div>
+    `;
+    container.appendChild(block);
 
-      data.questions.forEach((q) => {
-        const qDiv = document.createElement("div");
-        qDiv.classList.add("question-block");
-
-        const optionsHtml = q.options
-          .map(
-            (opt) => `
-              <label style="display:block;margin:4px 0;cursor:pointer;">
-                <input type="radio" name="q${q.id}" value="${opt}" data-answer="${q.answer}" style="margin-right:8px;">
-                ${opt}
-              </label>`
-          )
-          .join("");
-
-        qDiv.innerHTML = `
-          <div class="question-title">Q${q.id}: ${q.question}</div>
-          <div>${optionsHtml}</div>
-          <div class="difficulty">Difficulty: ${q.difficulty}</div>
-          <div id="explanation-${q.id}" class="explanation-box"></div>
-        `;
-
-        setTimeout(() => {
-          qDiv.querySelectorAll(`input[name="q${q.id}"]`).forEach((radio) => {
-            radio.addEventListener("change", () => {
-              const box = document.getElementById(`explanation-${q.id}`);
-              if (radio.value === radio.dataset.answer) {
-                box.style.color = "#6afc94";
-                box.innerHTML = `✅ Correct!<br>${q.explanation}`;
-              } else {
-                box.style.color = "#ff8e8e";
-                box.innerHTML = `❌ Incorrect.<br>💡 ${q.explanation}`;
-              }
-              box.style.display = "block";
-            });
-          });
-        }, 0);
-
-        container.appendChild(qDiv);
+    // Add event listener for answer checking
+    block.querySelectorAll(`input[name="q${q.id}"]`).forEach((radio) => {
+      radio.addEventListener("change", () => {
+        const box = document.getElementById(`explanation-${q.id}`);
+        if (radio.value === radio.dataset.answer) {
+          box.style.color = "#6afc94";
+          box.innerHTML = "✅ Correct!";
+        } else {
+          box.style.color = "#ff8e8e";
+          box.innerHTML = `❌ Incorrect. Correct answer: <b>${radio.dataset.answer}</b>`;
+        }
+        box.style.display = "block";
       });
-    })
-    .catch((err) => {
-      console.error("Error loading questions:", err);
-      document.getElementById("yt-qa-questions").innerHTML =
-        "<p style='color:red;'>❌ Failed to load questions.</p>";
     });
+  });
 }
 
 function startPauseTimer(intervalMs) {
@@ -282,8 +365,7 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          systemPrompt: "Generate 5 quiz questions from this transcript.",
-          data: transcript,
+          data: filteredTranscript,
         }),
       });
 

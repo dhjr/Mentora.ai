@@ -14,10 +14,7 @@ export async function processWithGemini(systemPrompt, jsonData) {
   try {
     // Default system prompt (if not provided externally)
     const basePrompt =
-      "Here is the YouTube transcript data for a video, up until the time the user has paused the video. " +
-      "As an expert in this topic, generate 5 MCQ questions. " +
-      "Only provide question id, question, and answer in valid JSON format. " +
-      "DO NOT OUTPUT ANYTHING ELSE.";
+      "Here is the youtube transcript data for a video.As an expert in the topic, generate 5 MCQ questions.Output answer in json in the following way: {id: <questionNumber>,question,options:list of options with numbers[],correctAnswer:optionNumber} DO NOT OUTPUT ANYTHING ELSE.";
 
     // Allow overriding via function argument
     const effectivePrompt = systemPrompt || basePrompt;
