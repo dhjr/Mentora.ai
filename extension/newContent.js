@@ -7,83 +7,32 @@ let lastPlayTimestamp = 0;
 let currentVideo = null;
 const BASE_URL = "https://sand-recet-hackathon.onrender.com";
 
-// Extract video ID from URL
-function getCurrentVideoId() {
-  const urlParams = new URLSearchParams(window.location.search);
-  return urlParams.get("v");
-}
-
-// Extract API key from YouTube HTML
-async function extractYoutubeApiKey(videoId) {
-  const html = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0 Safari/537.36",
-    },
-  }).then((res) => res.text());
-
-  const match = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/); // regex for innertube api key
-  if (!match) throw new Error("INNERTUBE_API_KEY not found.");
-  return match[1];
-}
-
-// Fetch captions (transcript) directly from YouTube and save as JSON file
-async function fetchAndLogCaptions(videoId) {
+document.getElementById("execute").addEventListener("click", async () => {
   try {
-    const apiKey = await extractYoutubeApiKey(videoId);
+    console.log("▶️ Fetching transcript...");
 
-    // Get player response JSON (contains caption info)
-    const watchHtml = await fetch(
-      `https://www.youtube.com/watch?v=${videoId}`
-    ).then((r) => r.text());
-    const playerResponseMatch = watchHtml.match(
-      /ytInitialPlayerResponse\s*=\s*(\{.*?\});/
-    );
-    if (!playerResponseMatch)
-      throw new Error("Player response not found in HTML");
+    // 1️⃣ Extract video ID from current URL
+    const url = new URL(window.location.href);
+    const videoId = url.searchParams.get("v");
 
-    const playerResponse = JSON.parse(playerResponseMatch[1]);
-    const captionTracks =
-      playerResponse.captions?.playerCaptionsTracklistRenderer?.captionTracks;
-    if (!captionTracks || captionTracks.length === 0)
-      throw new Error("No captions available for this video");
+    if (!videoId) {
+      alert("❌ No video ID found in URL.");
+      return;
+    }
 
-    // Pick first track (usually English)
-    const captionUrl = captionTracks[0].baseUrl;
+    // 2️⃣ Get transcript
+    const transcript = await getYoutubeTranscript(videoId, "en");
+    console.log("✅ Transcript obtained:", transcript);
 
-    // Fetch captions (XML format)
-    const captionXml = await fetch(captionUrl).then((r) => r.text());
-    const parser = new DOMParser();
-    const xmlDoc = parser.parseFromString(captionXml, "text/xml");
+    // 3️⃣ Send to Supabase
+    console.log("📤 Sending to Supabase...");
+    const response = await sendToSupabase(transcript);
 
-    // Convert XML nodes → JSON objects with text, start, and length
-    const captions = [...xmlDoc.getElementsByTagName("text")].map((node) => ({
-      text: node.textContent
-        .replace(/&#39;/g, "'")
-        .replace(/&quot;/g, '"')
-        .replace(/&amp;/g, "&")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">"),
-      start: parseFloat(node.getAttribute("start")),
-      length: parseFloat(node.getAttribute("dur")) || 0,
-    }));
-
-    // Generate downloadable JSON file
-    const blob = new Blob([JSON.stringify(captions, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${videoId}_captions.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    console.log("✅ Supabase response:", response);
   } catch (err) {
-    console.error("❌ Failed to fetch captions:", err);
+    console.error("❌ Error during execution:", err);
   }
-}
+});
 
 // Send pause event to backend
 function sendPauseEventToServer(videoId, intervalMinutes, playbackPosition) {
@@ -114,22 +63,11 @@ function sendPauseEventToServer(videoId, intervalMinutes, playbackPosition) {
 // Show notification + reflection panel
 function showPauseNotification(minutes) {
   const notification = document.createElement("div");
-  notification.style = `
-		position: fixed;
-		bottom: 20px;
-		right: 20px;
-		background: rgba(0,0,0,0.8);
-		color: white;
-		padding: 15px;
-		border-radius: 5px;
-		z-index: 10000;
-		font-family: Arial, sans-serif;
-		box-shadow: 0 4px 8px rgba(0,0,0,0.3);
-	`;
+  notification.id = "notification";
   notification.innerHTML = `
-		<div style="font-size: 16px; margin-bottom: 8px;">⏸️ Auto-Paused</div>
-		<div>Video paused after ${minutes} minutes</div>
-	`;
+  <div class="title">⏸️ Auto-Paused</div>
+  <div>Video paused after ${minutes} minutes</div>
+`;
   document.body.appendChild(notification);
 
   setTimeout(() => {
@@ -147,31 +85,13 @@ function showFloatingPanel() {
 
   const panel = document.createElement("div");
   panel.id = "yt-qa-panel";
-  panel.style = `
-		position: fixed;
-		top: 50px;
-		right: 50px;
-		width: 480px;
-		max-height: 90vh;
-		opacity: 95%;
-		background: #273F4F;
-		backdrop-filter: blur(10px);
-		border: 2px solid black;
-		border-radius: 12px;
-		padding: 20px;
-		z-index: 10001;
-		overflow-y: auto;
-		color: white;
-		font-size: 16px;
-	`;
-
   panel.innerHTML = `
-		<div style="font-size: 22px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-			<strong>🧠 Learning Checkpoint</strong>
-			<button id="yt-qa-close" style="border:none;background:none;font-size:24px; color:red;cursor:pointer;">🗙</button>
-		</div>
-		<div id="yt-qa-questions">⏳ Loading questions...</div>
-	`;
+  <div class="panel-header">
+    <strong>🧠 Learning Checkpoint</strong>
+    <button id="yt-qa-close">🗙</button>
+  </div>
+  <div id="yt-qa-questions">⏳ Loading questions...</div>
+`;
   document.body.appendChild(panel);
 
   document.getElementById("yt-qa-close").onclick = () => panel.remove();
@@ -189,8 +109,7 @@ function showFloatingPanel() {
 
       data.questions.forEach((q) => {
         const qDiv = document.createElement("div");
-        qDiv.style =
-          "margin-bottom: 24px; border-bottom: 1px solid #444; padding-bottom: 12px;";
+        qDiv.classList.add("question-block");
 
         const optionsHtml = q.options
           .map(
@@ -203,10 +122,10 @@ function showFloatingPanel() {
           .join("");
 
         qDiv.innerHTML = `
-					<div style="font-weight:bold; margin-bottom: 6px;">Q${q.id}: ${q.question}</div>
+					<div class="question-title">Q${q.id}: ${q.question}</div>
 					<div>${optionsHtml}</div>
-					<div style="margin-top: 6px; font-size: 14px; color: #ccc;"><em>Difficulty: ${q.difficulty}</em></div>
-					<div id="explanation-${q.id}" style="margin-top:8px; display:none; background:#1a2c38; padding:10px; border-radius:6px; font-size:14px;"></div>
+					<div class="difficulty">Difficulty: ${q.difficulty}</div>
+					<div id="explanation-${q.id}" class="explanation-box"></div>
 				`;
 
         setTimeout(() => {

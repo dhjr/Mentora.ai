@@ -1,0 +1,125 @@
+/* ==============================
+   Notification Styles
+   ============================== */
+#notification {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  background: rgba(0, 0, 0, 0.8);
+  color: white;
+  padding: 15px;
+  border-radius: 5px;
+  z-index: 10000;
+  font-family: Arial, sans-serif;
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+  transition: opacity 0.5s ease;
+}
+
+#notification .title {
+  font-size: 16px;
+  margin-bottom: 8px;
+  font-weight: bold;
+}
+
+/* ==============================
+   Reflection Panel Styles
+   ============================== */
+#yt-qa-panel {
+  position: fixed;
+  top: 50px;
+  right: 50px;
+  width: 480px;
+  max-height: 90vh;
+  opacity: 0.95;
+  background: #273f4f;
+  backdrop-filter: blur(10px);
+  border: 2px solid black;
+  border-radius: 12px;
+  padding: 20px;
+  z-index: 10001;
+  overflow-y: auto;
+  color: white;
+  font-size: 16px;
+  font-family: Arial, sans-serif;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+}
+
+/* ==============================
+   Panel Header
+   ============================== */
+#yt-qa-panel .panel-header {
+  font-size: 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  font-weight: bold;
+}
+
+#yt-qa-close {
+  border: none;
+  background: none;
+  font-size: 24px;
+  color: red;
+  cursor: pointer;
+  transition: transform 0.2s ease, color 0.2s ease;
+}
+
+#yt-qa-close:hover {
+  color: #ff5b5b;
+  transform: scale(1.1);
+}
+
+/* ==============================
+   Question Section
+   ============================== */
+#yt-qa-questions {
+  font-size: 16px;
+}
+
+.question-block {
+  margin-bottom: 24px;
+  border-bottom: 1px solid #444;
+  padding-bottom: 12px;
+}
+
+.question-block .question-title {
+  font-weight: bold;
+  margin-bottom: 6px;
+}
+
+.question-block label {
+  display: block;
+  margin: 4px 0;
+  cursor: pointer;
+}
+
+.question-block input[type="radio"] {
+  margin-right: 8px;
+  transform: scale(1.1);
+}
+.question-block .difficulty {
+  margin-top: 6px;
+  font-size: 14px;
+  color: #ccc;
+  font-style: italic;
+}
+
+.explanation-box {
+  margin-top: 8px;
+  display: none;
+  background: #1a2c38;
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* Correct / incorrect states */
+.explanation-box.correct {
+  color: #6afc94;
+}
+
+.explanation-box.incorrect {
+  color: #ff8e8e;
+}

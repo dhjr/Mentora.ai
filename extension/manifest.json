@@ -29,6 +29,7 @@
   "content_scripts": [
     {
       "matches": ["https://*.youtube.com/*"],
+      "css": ["content.css"],
       "js": ["newContent.js"],
       "run_at": "document_idle",
       "type": "module"
