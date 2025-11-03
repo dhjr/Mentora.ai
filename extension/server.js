@@ -2,12 +2,8 @@ import express from "express";
 import cors from "cors";
 import getYoutubeTranscript from "./getTranscript.js";
 import fs from "fs/promises";
-import path from "path";
-import { sendTranscriptToSupabase } from "./sendToSupabase.js";
-
 const app = express();
 
-// ✅ Allow requests from YouTube and your local extension
 app.use(
   cors({
     origin: ["https://www.youtube.com", "chrome-extension://*"],
@@ -33,16 +29,13 @@ async function logPauseEvent({ videoId, interval, pauseTime }) {
   try {
     console.log("🕒 Pause event logged:", logEntry);
 
-    // Optional: Save to a local file (uncomment if you want logs)
-    // await fs.appendFile("pause-events.log", JSON.stringify(logEntry) + ",\n");
-
-    console.log("📤 Sending transcript to Supabase...");
-    await sendTranscriptToSupabase(pauseTime); // ❗ You probably want to send the transcript, not pauseTime
-    console.log("✅ Transcript sent to Supabase");
+    // Fetch transcript for this video
+    console.log("🧠 Fetching transcript for video:", videoId);
+    const transcript = await getYoutubeTranscript(videoId, "en");
 
     return logEntry;
   } catch (error) {
-    console.error("❌ Error logging or sending to Supabase:", error);
+    console.error("❌ Error during pause event handling:", error);
     throw error;
   }
 }
@@ -65,7 +58,6 @@ app.post("/api/pause-event", async (req, res) => {
 // ------------------
 // 📍 2. Questions API
 // ------------------
-// Option A — Static JSON file
 app.get("/api/questions", async (req, res) => {
   try {
     const data = await fs.readFile("result.json", "utf-8");
@@ -75,23 +67,6 @@ app.get("/api/questions", async (req, res) => {
     res.status(500).json({ error: "Could not read questions file." });
   }
 });
-
-// Option B — Dynamic questions per video (if you implement per-video files)
-/*
-app.get("/api/questions", async (req, res) => {
-  const videoId = req.query.videoId;
-  if (!videoId) return res.status(400).json({ error: "Missing videoId" });
-
-  const filePath = path.join("results", `${videoId}.json`);
-  try {
-    const data = await fs.readFile(filePath, "utf-8");
-    res.json(JSON.parse(data));
-  } catch (err) {
-    console.error("❌ Error reading file:", err);
-    res.status(404).json({ error: "No results found for this video." });
-  }
-});
-*/
 
 // ------------------
 // 📍 3. Start Server

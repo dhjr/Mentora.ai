@@ -1,15 +1,9 @@
-let getYoutubeTranscript, sendTranscriptToSupabase;
-
 // Dynamically import helper modules
 (async () => {
   const transcriptModule = await import(
     chrome.runtime.getURL("./getTranscript.js")
   );
-  const supabaseModule = await import(
-    chrome.runtime.getURL("./sendToSupabase.js")
-  );
   getYoutubeTranscript = transcriptModule.default;
-  sendTranscriptToSupabase = supabaseModule.sendTranscriptToSupabase;
 })();
 
 // ---- Variables and constants ----
@@ -241,10 +235,6 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
 
       const transcript = await getYoutubeTranscript(videoId, "en");
       console.log("✅ Transcript obtained:", transcript);
-
-      // Optionally send to Supabase
-      // const response = await sendTranscriptToSupabase(transcript);
-      // console.log("✅ Supabase response:", response);
 
       sendResponse({ success: true, transcript });
     } catch (err) {
