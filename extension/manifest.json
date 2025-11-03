@@ -1,36 +1,37 @@
 {
-	"manifest_version": 3,
-	"name": "YouTube Learning Helper - Render",
-	"version": "1.0",
-	"permissions": ["activeTab", "scripting", "storage"],
-	"host_permissions": [
-		"https://*.youtube.com/*",
-		"https://sand-recet-hackathon.onrender.com/*"
-	],
-	"background": {
-		"service_worker": "background.js",
-		"type": "module"
-	},
+  "manifest_version": 3,
+  "name": "YouTube Learning Helper - Render",
+  "version": "1.0",
+  "permissions": ["storage", "scripting", "activeTab", "tabs"],
+  "host_permissions": [
+    "https://*.youtube.com/*",
+    "https://sand-recet-hackathon.onrender.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
 
-	"action": {
-		"default_icon": {
-			"16": "icon.png",
-			"48": "icon.png",
-			"128": "icon.png"
-		},
-		"default_popup": "popup.html"
-	},
+  "action": {
+    "default_icon": {
+      "16": "icon.png",
+      "48": "icon.png",
+      "128": "icon.png"
+    },
+    "default_popup": "popup.html"
+  },
 
-	"icons": {
-		"16": "icon.png",
-		"48": "icon.png",
-		"128": "icon.png"
-	},
-	"content_scripts": [
-		{
-			"matches": ["https://*.youtube.com/*"],
-			"js": ["content.js"],
-			"run_at": "document_idle"
-		}
-	]
+  "icons": {
+    "16": "icon.png",
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*.youtube.com/*"],
+      "js": ["newContent.js"],
+      "run_at": "document_idle",
+      "type": "module"
+    }
+  ]
 }

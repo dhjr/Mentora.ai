@@ -1,51 +1,79 @@
-import fetch from "node-fetch";
-import { parseStringPromise } from "xml2js";
+async function getYoutubeTranscript(videoId, language = "en") {
+  const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  const html = await fetch(videoUrl).then((res) => res.text());
 
-/**
- * Get captions for a given YouTube video and language (default: English).
- * @param {string} videoId - YouTube video ID
- * @param {string} language - Language code, e.g., "en", "hi"
- * @param {string} apiKey - YouTube INNERTUBE_API_KEY (must be provided from client)
- * @returns {Promise<Array<{ caption: string, startTime: number, endTime: number }>>}
- */
-export default async function getYoutubeTranscript(
-	videoId,
-	language = "en",
-	apiKey
-) {
-	if (!apiKey) throw new Error("INNERTUBE_API_KEY is required.");
-	console.log("Transcript fetched for:", videoId);
+  // Extract the internal API key
+  const apiKeyMatch = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/);
+  if (!apiKeyMatch) throw new Error("INNERTUBE_API_KEY not found.");
+  const apiKey = apiKeyMatch[1];
 
-	const playerData = await fetch(
-		`https://www.youtube.com/youtubei/v1/player?key=${apiKey}`,
-		{
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({
-				context: {
-					client: {
-						clientName: "ANDROID",
-						clientVersion: "20.10.38",
-					},
-				},
-				videoId,
-			}),
-		}
-	).then((res) => res.json());
+  // Fetch player data
+  const playerData = await fetch(
+    `https://www.youtube.com/youtubei/v1/player?key=${apiKey}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: "ANDROID",
+            clientVersion: "20.10.38",
+          },
+        },
+        videoId,
+      }),
+    }
+  ).then((res) => res.json());
 
-	const tracks =
-		playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
-	if (!tracks) throw new Error("No captions found.");
-	const track = tracks.find((t) => t.languageCode === language);
-	if (!track) throw new Error(`No captions for language: ${language}`);
-	const baseUrl = track.baseUrl.replace(/&fmt=\w+$/, "");
+  // Extract caption tracks
+  const tracks =
+    playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+  if (!tracks) throw new Error("No captions found.");
 
-	const xml = await fetch(baseUrl).then((res) => res.text());
-	const parsed = await parseStringPromise(xml);
+  const track = tracks.find((t) => t.languageCode === language);
+  if (!track) throw new Error(`No captions for language: ${language}`);
 
-	return parsed.transcript.text.map((entry) => ({
-		caption: entry._,
-		startTime: parseFloat(entry.$.start),
-		endTime: parseFloat(entry.$.start) + parseFloat(entry.$.dur),
-	}));
+  const baseUrl = track.baseUrl.replace(/&fmt=\w+$/, "");
+
+  // Fetch the caption XML
+  const xmlText = await fetch(baseUrl).then((res) => res.text());
+  const parser = new DOMParser();
+  const xml = parser.parseFromString(xmlText, "text/xml");
+
+  const texts = Array.from(xml.getElementsByTagName("text"));
+
+  // Convert XML <text> nodes to JSON
+  const transcript = texts.map((node) => ({
+    text: decodeURIComponent(node.textContent || "")
+      .replace(/\+/g, " ")
+      .trim(),
+    start: parseFloat(node.getAttribute("start")),
+  }));
+
+  return transcript;
 }
+
+// Example usage — call this from your popup or content script:
+(async () => {
+  try {
+    const videoId = "oRdxUFDoQe0"; // Replace dynamically if needed
+    const transcript = await getYoutubeTranscript(videoId, "en");
+
+    console.log("✅ Transcript obtained:", transcript);
+
+    // Download JSON file automatically
+    const blob = new Blob([JSON.stringify(transcript, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "transcript.json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error("❌ Error fetching transcript:", err);
+  }
+})();
