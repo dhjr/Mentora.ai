@@ -1,26 +1,15 @@
 document.addEventListener("DOMContentLoaded", () => {
-  const execBtn = document.getElementById("execBtn");
+  const executeBtn = document.getElementById("execute");
 
-  execBtn.addEventListener("click", async () => {
-    console.log("▶️ Execute button clicked");
+  executeBtn.addEventListener("click", async () => {
+    console.log("▶️ Execute clicked");
 
-    chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
-      const tab = tabs[0];
-      if (!tab || !tab.url.includes("youtube.com/watch")) {
-        alert("❌ Please open a YouTube video first.");
-        return;
-      }
-
-      const videoId = new URL(tab.url).searchParams.get("v");
-      console.log("🎬 Extracted videoId:", videoId);
-
-      // Inject the transcript fetcher into the YouTube page
-      chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: getYoutubeTranscriptAndLog,
-        args: [videoId],
-      });
+    // Send a message to the content script running on the current tab
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
     });
+    chrome.tabs.sendMessage(tab.id, { type: "FETCH_TRANSCRIPT" });
   });
 
   // Interval part (unchanged)

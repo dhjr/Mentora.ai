@@ -2,131 +2,101 @@ import express from "express";
 import cors from "cors";
 import getYoutubeTranscript from "./getTranscript.js";
 import fs from "fs/promises";
+import path from "path";
 import { sendTranscriptToSupabase } from "./sendToSupabase.js";
 
 const app = express();
-app.use(cors());
+
+// ✅ Allow requests from YouTube and your local extension
+app.use(
+  cors({
+    origin: ["https://www.youtube.com", "chrome-extension://*"],
+    methods: ["GET", "POST"],
+    allowedHeaders: ["Content-Type"],
+  })
+);
+
 app.use(express.json());
-/////////
+
+// ------------------
+// 📍 1. Pause Event Logger
+// ------------------
 async function logPauseEvent({ videoId, interval, pauseTime }) {
-	const formattedpauseTime = (Math.round(pauseTime * 100) / 100).toFixed(2);
-	const logEntry = {
-		videoId,
-		interval,
-		pauseTime: formattedpauseTime,
-		type: "AUTO_PAUSE",
-	};
+  const formattedPauseTime = (Math.round(pauseTime * 100) / 100).toFixed(2);
+  const logEntry = {
+    videoId,
+    interval,
+    pauseTime: formattedPauseTime,
+    type: "AUTO_PAUSE",
+  };
 
-	//const logString = JSON.stringify(logEntry) + ",\n";
+  try {
+    console.log("🕒 Pause event logged:", logEntry);
 
-	try {
-		//await fs.appendFile("pause-events.log", logString);
+    // Optional: Save to a local file (uncomment if you want logs)
+    // await fs.appendFile("pause-events.log", JSON.stringify(logEntry) + ",\n");
 
-		console.log("Pause event logged:", logEntry);
+    console.log("📤 Sending transcript to Supabase...");
+    await sendTranscriptToSupabase(pauseTime); // ❗ You probably want to send the transcript, not pauseTime
+    console.log("✅ Transcript sent to Supabase");
 
-		console.log("Sending the transcript to Supabase...");
-		await sendTranscriptToSupabase(pauseTime);
-		console.log("Transcript sent to Supabase");
-
-		return logEntry;
-	} catch (error) {
-		console.error("Error logging pause event or sending to supabase:", error);
-	}
+    return logEntry;
+  } catch (error) {
+    console.error("❌ Error logging or sending to Supabase:", error);
+    throw error;
+  }
 }
 
-// Add new endpoint for pause events
 app.post("/api/pause-event", async (req, res) => {
-	const { videoId, interval, pauseTime } = req.body;
+  const { videoId, interval, pauseTime } = req.body;
 
-	if (!videoId || !interval || !pauseTime === undefined) {
-		return res.status(400).json({ error: "Missing required fields" });
-	}
+  if (!videoId || interval === undefined || pauseTime === undefined) {
+    return res.status(400).json({ error: "Missing required fields" });
+  }
 
-	try {
-		const logEntry = await logPauseEvent({ videoId, interval, pauseTime });
-		//res.json({ message: "Pause event recorded" });
-		res.json(logEntry);
-	} catch (error) {
-		console.error("Pause event error:", error);
-		res.status(500).json({ error: "Failed to record pause event" });
-	}
-});
-/////////
-
-app.post("/api/transcript", async (req, res) => {
-	const { videoId, apiKey } = req.body;
-	console.log("🎯 Received body:", req.body); // <--- Add this
-	if (!videoId || !apiKey) {
-		return res.status(400).json({ error: "videoId and apiKey are required." });
-	}
-	try {
-		const transcript = await getYoutubeTranscript(videoId, "en", apiKey); // ✅ FIXED
-
-		const formatted = transcript
-			.map(
-				({ caption, startTime, endTime }) =>
-					`[${startTime.toFixed(2)} - ${endTime.toFixed(2)}] ${caption}`
-			)
-			.join("\n");
-
-		const fileName = `transcript.txt`;
-		await fs.writeFile(fileName, formatted);
-
-		console.log(`Transcript for ${videoId} saved as ${fileName}`);
-		res.json({ message: "Transcript saved", file: fileName });
-	} catch (error) {
-		console.error("Transcript fetch error:", error);
-		res.status(500).json({ error: error.message || "Transcript fetch failed" });
-	}
+  try {
+    const logEntry = await logPauseEvent({ videoId, interval, pauseTime });
+    res.json({ message: "Pause event recorded", data: logEntry });
+  } catch (error) {
+    res.status(500).json({ error: "Failed to record pause event" });
+  }
 });
 
-// // Add to server.js
-// app.get("/api/questions", async (req, res) => {
-// 	try {
-// 		const data = await fs.readFile("result.json", "utf-8");
-// 		res.json(JSON.parse(data));
-// 	} catch (err) {
-// 		res.status(500).json({ error: "Could not read questions file." });
-// 	}
-// });
-
-// // Express.js
-// app.get("/api/questions", (req, res) => {
-// 	const videoId = req.query.videoId;
-// 	const filePath = path.join(__dirname, "results", `${videoId}.json`);
-
-// 	if (!videoId) return res.status(400).json({ error: "Missing videoId" });
-
-// 	fs.readFile(filePath, "utf8", (err, data) => {
-// 		if (err) return res.status(404).json({ error: "Result not found" });
-// 		try {
-// 			const result = JSON.parse(data);
-// 			res.json({ questions: result.questions || [] });
-// 		} catch (parseErr) {
-// 			res.status(500).json({ error: "Malformed result.json" });
-// 		}
-// 	});
-// });
-
-app.post("/api/questions", async (req, res) => {
-	const { videoId, apiKey } = req.body;
-
-	if (!videoId || !apiKey) {
-		return res.status(400).json({ error: "videoId and apiKey are required" });
-	}
-
-	try {
-		const transcript = await getYoutubeTranscript(videoId, "en", apiKey); // ✅ FIXED
-
-		// continue with your question-generation logic...
-		res.json({ transcript }); // or whatever you use
-	} catch (err) {
-		console.error("Transcript fetch error:", err.message);
-		res.status(500).json({ error: err.message });
-	}
+// ------------------
+// 📍 2. Questions API
+// ------------------
+// Option A — Static JSON file
+app.get("/api/questions", async (req, res) => {
+  try {
+    const data = await fs.readFile("result.json", "utf-8");
+    res.json(JSON.parse(data));
+  } catch (err) {
+    console.error("❌ Error reading result.json:", err);
+    res.status(500).json({ error: "Could not read questions file." });
+  }
 });
 
+// Option B — Dynamic questions per video (if you implement per-video files)
+/*
+app.get("/api/questions", async (req, res) => {
+  const videoId = req.query.videoId;
+  if (!videoId) return res.status(400).json({ error: "Missing videoId" });
+
+  const filePath = path.join("results", `${videoId}.json`);
+  try {
+    const data = await fs.readFile(filePath, "utf-8");
+    res.json(JSON.parse(data));
+  } catch (err) {
+    console.error("❌ Error reading file:", err);
+    res.status(404).json({ error: "No results found for this video." });
+  }
+});
+*/
+
+// ------------------
+// 📍 3. Start Server
+// ------------------
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-	console.log(`Server running on port ${PORT}`);
+  console.log(`🚀 Server running locally on http://localhost:${PORT}`);
 });

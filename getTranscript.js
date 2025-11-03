@@ -1,4 +1,4 @@
-async function getYoutubeTranscript(videoId, language = "en") {
+export default async function getYoutubeTranscript(videoId, language = "en") {
   const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
   const html = await fetch(videoUrl).then((res) => res.text());
 
@@ -43,25 +43,36 @@ async function getYoutubeTranscript(videoId, language = "en") {
   const texts = Array.from(xml.getElementsByTagName("text"));
 
   // Convert XML <text> nodes to JSON
-  const transcript = texts.map((node) => ({
-    text: decodeURIComponent(node.textContent || "")
+  const transcript = texts.map((node, index) => {
+    const start = parseFloat(node.getAttribute("start"));
+    const nextNode = texts[index + 1];
+    const end = nextNode
+      ? parseFloat(nextNode.getAttribute("start"))
+      : start + 2; // fallback duration 2s
+
+    const duration = +(end - start).toFixed(2);
+    const text = decodeURIComponent(node.textContent || "")
       .replace(/\+/g, " ")
-      .trim(),
-    start: parseFloat(node.getAttribute("start")),
-  }));
+      .trim();
+
+    return { text, start, duration };
+  });
 
   return transcript;
 }
 
-// Example usage — call this from your popup or content script:
+// Test run
 (async () => {
   try {
     const videoId = "oRdxUFDoQe0"; // Replace dynamically if needed
     const transcript = await getYoutubeTranscript(videoId, "en");
 
-    console.log("✅ Transcript obtained:", transcript);
+    console.log("✅ Transcript obtained:");
+    transcript.forEach((item, i) => {
+      console.log(`#${i + 1}`, item);
+    });
 
-    // Download JSON file automatically
+    // Save as file
     const blob = new Blob([JSON.stringify(transcript, null, 2)], {
       type: "application/json",
     });
@@ -77,3 +88,5 @@ async function getYoutubeTranscript(videoId, language = "en") {
     console.error("❌ Error fetching transcript:", err);
   }
 })();
+
+

@@ -28,11 +28,11 @@
   },
   "content_scripts": [
     {
+      "js": ["newContent.js"],
+      "type": "module",
       "matches": ["https://*.youtube.com/*"],
       "css": ["content.css"],
-      "js": ["newContent.js"],
-      "run_at": "document_idle",
-      "type": "module"
+      "run_at": "document_idle"
     }
   ]
 }

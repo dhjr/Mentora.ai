@@ -1,11 +1,21 @@
-import { getYoutubeTranscript } from "../getTranscript.js";
-import { sendTranscriptToSupabase } from "../sendToSupabase.js";
+let getYoutubeTranscript, sendTranscriptToSupabase;
+
+(async () => {
+  const transcriptModule = await import(
+    chrome.runtime.getURL("../getTranscript.js")
+  );
+  const supabaseModule = await import(
+    chrome.runtime.getURL("../sendToSupabase.js")
+  );
+  getYoutubeTranscript = transcriptModule.getYoutubeTranscript;
+  sendTranscriptToSupabase = supabaseModule.sendTranscriptToSupabase;
+})();
 
 let lastVideoId = null;
 let pauseTimer = null;
 let lastPlayTimestamp = 0;
 let currentVideo = null;
-const BASE_URL = "https://sand-recet-hackathon.onrender.com";
+const BASE_URL = "http://localhost:3000";
 
 document.getElementById("execute").addEventListener("click", async () => {
   try {
@@ -26,7 +36,7 @@ document.getElementById("execute").addEventListener("click", async () => {
 
     // 3️⃣ Send to Supabase
     console.log("📤 Sending to Supabase...");
-    const response = await sendToSupabase(transcript);
+    const response = await sendTranscriptToSupabase(transcript);
 
     console.log("✅ Supabase response:", response);
   } catch (err) {
@@ -281,4 +291,25 @@ chrome.runtime.onMessage.addListener((message) => {
       console.warn("⚠️ No video detected on this page.");
     }
   }
+});
+
+chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
+  if (message.type === "FETCH_TRANSCRIPT") {
+    console.log("📩 Message received from popup");
+
+    try {
+      const url = window.location.href;
+      const videoId = new URLSearchParams(new URL(url).search).get("v");
+      const transcript = await getYoutubeTranscript(videoId);
+
+      console.log("✅ Transcript:", transcript);
+      sendResponse({ success: true, transcript });
+    } catch (err) {
+      console.error("❌ Error fetching transcript:", err);
+      sendResponse({ success: false, error: err.message });
+    }
+  }
+
+  // Return true to keep the channel open for async sendResponse
+  return true;
 });
