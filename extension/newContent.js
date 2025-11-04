@@ -1,9 +1,24 @@
-// Dynamically import helper modules
+// --- Global function reference ---
+let getYoutubeTranscript;
+
+// --- Load transcript helper (only once) ---
+const transcriptReady = (async () => {
+  try {
+    const mod = await import(chrome.runtime.getURL("getTranscript.js"));
+    getYoutubeTranscript = mod.default;
+    console.log("✅ Transcript module loaded");
+  } catch (err) {
+    console.error("❌ Failed to load transcript module:", err);
+  }
+})();
+
+let parseGeminiOutput, renderQuestions;
+
 (async () => {
-  const transcriptModule = await import(
-    chrome.runtime.getURL("./getTranscript.js")
-  );
-  getYoutubeTranscript = transcriptModule.default;
+  const quizModule = await import(chrome.runtime.getURL("quiz.js"));
+  // Correctly access named exports:
+  parseGeminiOutput = quizModule.parseGeminiOutput;
+  renderQuestions = quizModule.renderQuestions;
 })();
 
 // ---- Variables and constants ----
@@ -26,204 +41,156 @@ function safeClearTimer() {
     console.warn("⚠️ Could not clear pause timer:", e);
   }
 }
+/**
+ * Fetch transcript for the current video and return entries up to playbackPosition (seconds).
+ * Uses getYoutubeTranscript(videoId, "en") which you already import.
+ * @param {number} playbackPosition - seconds
+ * @returns {Promise<Array<{text:string, start:number, duration:number}>>}
+ */
+async function fetchTranscriptUpTo(playbackPosition) {
+  try {
+    await transcriptReady; // <-- Wait here until module has finished importing
+
+    const videoId = getCurrentVideoId();
+    if (!videoId) {
+      console.warn("⚠️ fetchTranscriptUpTo: no video id available");
+      return [];
+    }
+
+    // request full transcript via your helper
+    const transcript = await getYoutubeTranscript(videoId, "en");
+
+    if (!Array.isArray(transcript)) {
+      console.warn(
+        "⚠️ fetchTranscriptUpTo: transcript not an array",
+        transcript
+      );
+      return [];
+    }
+
+    // filter up to current playback time (inclusive)
+    const filtered = transcript.filter((entry) => {
+      // normalize entry fields just in case
+      const start =
+        typeof entry.start === "number"
+          ? entry.start
+          : parseFloat(entry.start || 0);
+      return start <= (playbackPosition || 0);
+    });
+
+    return filtered;
+  } catch (err) {
+    console.error("❌ fetchTranscriptUpTo error:", err);
+    return [];
+  }
+}
+/**
+ * Robustly parse Gemini output that may be:
+ * - raw JSON array string:    '[{...}]'
+ * - wrapped in text/code fences
+ * - double-encoded as a JSON string: "\"[\\n  {...}\\n]\""
+ *
+ * Returns parsed array or throws an Error.
+ */
+function robustParseGeminiOutput(raw) {
+  if (!raw) throw new Error("Empty input");
+
+  // 1) Try to find a bracketed JSON array first (most common)
+  try {
+    const bracketMatch = raw.match(/\[([\s\S]*)\]/);
+    if (bracketMatch) {
+      const candidate = bracketMatch[0]; // includes the outer [ ... ]
+      return JSON.parse(candidate);
+    }
+  } catch (err) {
+    // continue to other attempts
+    console.warn("parse attempt 1 failed:", err);
+  }
+
+  // 2) If the whole raw is valid JSON (object/array/string) -> JSON.parse it
+  try {
+    const parsedOnce = JSON.parse(raw);
+    // If parse returns string, it's likely double-encoded (a JSON string containing JSON)
+    if (typeof parsedOnce === "string") {
+      try {
+        return JSON.parse(parsedOnce);
+      } catch (err) {
+        // parsedOnce might be the JSON array but with escaped chars, try cleaning
+        const cleaned = parsedOnce.replace(/\\n/g, "\n").replace(/\\"/g, '"');
+        return JSON.parse(cleaned);
+      }
+    }
+    // If parsedOnce is array/object already, return it
+    if (Array.isArray(parsedOnce) || typeof parsedOnce === "object")
+      return parsedOnce;
+  } catch (err) {
+    console.warn("parse attempt 2 failed:", err);
+  }
+
+  // 3) Remove common wrappers (triple backticks or fences) then try again
+  try {
+    // remove ```json ... ``` or ``` ... ```
+    let stripped = raw.replace(/```(?:json)?\s*/i, "").replace(/```\s*$/i, "");
+    // remove surrounding quotes if they exist
+    stripped = stripped.trim();
+    if (
+      (stripped.startsWith('"') && stripped.endsWith('"')) ||
+      (stripped.startsWith("'") && stripped.endsWith("'"))
+    ) {
+      stripped = stripped.slice(1, -1);
+    }
+    // unescape common escaped sequences
+    stripped = stripped
+      .replace(/\\n/g, "\n")
+      .replace(/\\"/g, '"')
+      .replace(/\\'/g, "'");
+    return JSON.parse(stripped);
+  } catch (err) {
+    console.warn("parse attempt 3 failed:", err);
+  }
+
+  // 4) Last resort: try to unescape characters and extract array-like substring
+  try {
+    let s = raw;
+    // convert common escape sequences
+    s = s.replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\'/g, "'");
+    const m = s.match(/\[([\s\S]*)\]/);
+    if (m) {
+      return JSON.parse(m[0]);
+    }
+  } catch (err) {
+    console.warn("parse attempt 4 failed:", err);
+  }
+
+  // Give up with a clear error
+  throw new Error("Unable to parse Gemini output into JSON array");
+}
 
 async function handleAutoPause(intervalMinutes, playbackPosition) {
-  const videoId = getCurrentVideoId();
-  if (!videoId) return;
-
   try {
-    console.log("⏸️ Auto-paused at:", playbackPosition, "seconds");
+    const transcript = await fetchTranscriptUpTo(playbackPosition);
 
-    // 1️⃣ Fetch transcript
-    const transcript = await getYoutubeTranscript(videoId, "en");
-    console.log("🧠 Full transcript fetched:", transcript.length, "entries");
-
-    // 2️⃣ Filter transcript up to current playback time
-    const filteredTranscript = transcript.filter(
-      (entry) => entry.start <= playbackPosition
-    );
-    console.log(
-      `✂️ Trimmed transcript to ${
-        filteredTranscript.length
-      } entries (0s → ${playbackPosition.toFixed(2)}s)`
-    );
-
-    // 3️⃣ Send filtered data to Gemini endpoint
     const response = await fetch(`${BASE_URL}/api/gemini`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        data: filteredTranscript,
-      }),
+      body: JSON.stringify({ data: transcript }),
     });
 
-    if (!response.ok)
-      throw new Error(`Gemini API failed: ${response.statusText}`);
+    const geminiOutput = await response.text();
+    console.log("🧠 Gemini Output:", geminiOutput);
 
-    const result = await response.json();
-    console.log("🤖 Gemini MCQs:", result.response);
-    showFloatingPanel(result.response);
+    const mcqs = parseGeminiOutput(geminiOutput);
+    console.log("✅ Parsed MCQs:", mcqs);
+
+    if (!Array.isArray(mcqs) || mcqs.length === 0) {
+      console.warn("⚠️ No questions parsed from Gemini output");
+      return;
+    }
+
+    renderQuestions(mcqs);
   } catch (error) {
-    console.error("❌ Auto-pause Gemini processing failed:", error);
+    console.error("❌ AutoPause error:", error);
   }
-}
-
-// function showFloatingPanel() {
-//   if (document.getElementById("yt-qa-panel")) return;
-
-//   const panel = document.createElement("div");
-//   panel.id = "yt-qa-panel";
-//   panel.innerHTML = `
-//     <div class="panel-header">
-//       <strong>🧠 Learning Checkpoint</strong>
-//       <button id="yt-qa-close">🗙</button>
-//     </div>
-//     <div id="yt-qa-questions">⏳ Loading questions...</div>
-//   `;
-//   document.body.appendChild(panel);
-
-//   document.getElementById("yt-qa-close").onclick = () => panel.remove();
-
-//   fetch(`${BASE_URL}/api/questions`)
-//     .then((res) => res.json())
-//     .then((data) => {
-//       const container = document.getElementById("yt-qa-questions");
-//       container.innerHTML = "";
-
-//       if (!data.questions?.length) {
-//         container.innerHTML = "<p>No questions found.</p>";
-//         return;
-//       }
-
-//       data.questions.forEach((q) => {
-//         const qDiv = document.createElement("div");
-//         qDiv.classList.add("question-block");
-
-//         const optionsHtml = q.options
-//           .map(
-//             (opt) => `
-//               <label style="display:block;margin:4px 0;cursor:pointer;">
-//                 <input type="radio" name="q${q.id}" value="${opt}" data-answer="${q.answer}" style="margin-right:8px;">
-//                 ${opt}
-//               </label>`
-//           )
-//           .join("");
-
-//         qDiv.innerHTML = `
-//           <div class="question-title">Q${q.id}: ${q.question}</div>
-//           <div>${optionsHtml}</div>
-//           <div class="difficulty">Difficulty: ${q.difficulty}</div>
-//           <div id="explanation-${q.id}" class="explanation-box"></div>
-//         `;
-
-//         setTimeout(() => {
-//           qDiv.querySelectorAll(`input[name="q${q.id}"]`).forEach((radio) => {
-//             radio.addEventListener("change", () => {
-//               const box = document.getElementById(`explanation-${q.id}`);
-//               if (radio.value === radio.dataset.answer) {
-//                 box.style.color = "#6afc94";
-//                 box.innerHTML = `✅ Correct!<br>${q.explanation}`;
-//               } else {
-//                 box.style.color = "#ff8e8e";
-//                 box.innerHTML = `❌ Incorrect.<br>💡 ${q.explanation}`;
-//               }
-//               box.style.display = "block";
-//             });
-//           });
-//         }, 0);
-
-//         container.appendChild(qDiv);
-//       });
-//     })
-//     .catch((err) => {
-//       console.error("Error loading questions:", err);
-//       document.getElementById("yt-qa-questions").innerHTML =
-//         "<p style='color:red;'>❌ Failed to load questions.</p>";
-//     });
-// }
-
-function showFloatingPanel(mcqData) {
-  // Remove existing panel if present
-  const existing = document.getElementById("yt-qa-panel");
-  if (existing) existing.remove();
-
-  // Create base panel
-  const panel = document.createElement("div");
-  panel.id = "yt-qa-panel";
-  panel.style.cssText = `
-    position: fixed;
-    top: 60px;
-    right: 20px;
-    width: 400px;
-    max-height: 80vh;
-    overflow-y: auto;
-    background: #111;
-    color: #fff;
-    border-radius: 12px;
-    padding: 16px;
-    font-family: 'Montserrat', sans-serif;
-    box-shadow: 0 0 15px rgba(0,0,0,0.4);
-    z-index: 999999;
-  `;
-
-  // Header
-  panel.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-      <strong>🧠 Auto-Pause Quiz</strong>
-      <button id="yt-qa-close" style="background:none;border:none;color:#fff;font-size:18px;cursor:pointer;">✕</button>
-    </div>
-  `;
-
-  const container = document.createElement("div");
-  panel.appendChild(container);
-  document.body.appendChild(panel);
-
-  document.getElementById("yt-qa-close").onclick = () => panel.remove();
-
-  // If no data
-  if (!mcqData || !Array.isArray(mcqData) || mcqData.length === 0) {
-    container.innerHTML = "<p>No questions generated.</p>";
-    return;
-  }
-
-  // Render each question
-  mcqData.forEach((q) => {
-    const block = document.createElement("div");
-    block.style.marginBottom = "14px";
-    block.innerHTML = `
-      <div style="font-weight:600;margin-bottom:6px;">Q${q.id}: ${
-      q.question
-    }</div>
-      ${q.options
-        .map(
-          (opt) => `
-          <label style="display:block;margin:4px 0;cursor:pointer;">
-            <input type="radio" name="q${q.id}" value="${opt}" data-answer="${q.answer}" style="margin-right:8px;">
-            ${opt}
-          </label>`
-        )
-        .join("")}
-      <div id="explanation-${
-        q.id
-      }" style="display:none;margin-top:4px;padding:6px;border-radius:6px;font-size:13px;"></div>
-    `;
-    container.appendChild(block);
-
-    // Add event listener for answer checking
-    block.querySelectorAll(`input[name="q${q.id}"]`).forEach((radio) => {
-      radio.addEventListener("change", () => {
-        const box = document.getElementById(`explanation-${q.id}`);
-        if (radio.value === radio.dataset.answer) {
-          box.style.color = "#6afc94";
-          box.innerHTML = "✅ Correct!";
-        } else {
-          box.style.color = "#ff8e8e";
-          box.innerHTML = `❌ Incorrect. Correct answer: <b>${radio.dataset.answer}</b>`;
-        }
-        box.style.display = "block";
-      });
-    });
-  });
 }
 
 function startPauseTimer(intervalMs) {

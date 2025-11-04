@@ -33,7 +33,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["getTranscript.js", "sendToSupabase.js"],
+      "resources": ["getTranscript.js", "quiz.js"],
       "matches": ["<all_urls>"]
     }
   ]

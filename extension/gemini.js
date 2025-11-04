@@ -35,7 +35,16 @@ ${JSON.stringify(jsonData, null, 2)}
     const output = result.response.text();
 
     console.log("✅ Gemini Output:\n", output);
-    return output;
+    let parsed;
+    try {
+      const m = output.match(/\[([\s\S]*)\]/);
+      parsed = m ? JSON.parse(m[0]) : JSON.parse(output);
+      // return JSON object to client
+      return parsed; // or res.json(parsed) if in Express
+    } catch (e) {
+      // fallback: return raw text but client will need robust parsing
+      return output;
+    }
   } catch (error) {
     console.error("❌ Gemini Processing Error:", error);
     throw error;
