@@ -9,17 +9,22 @@
     />
   </head>
   <body class="hero">
-    <h3><span id="youtube">YouTube&ensp;</span><span>Extension</span></h3>
+    <h3><span id="youtube">Mentora.</span><span>AI</span></h3>
 
     <div class="interval-controls">
-      <label class="intervalText" for="intervalInput"
-        >Auto-pause interval (minutes):</label
-      >
-      <input type="number" id="intervalInput" min="0.2" value="0.5" />
-      <button class="clkBtn" id="saveIntervalBtn">Save Interval</button>
-      <button class="execute" id="execute">Execute</button>
+      <label class="intervalText" for="intervalInput">Auto-pause in</label>
+      <input
+        type="number"
+        id="intervalInput"
+        min="1"
+        step="1"
+        value="1"
+        max="30"
+      />
+      <p>minutes</p>
     </div>
-
+    <div id="dataComp"></div>
+    <button class="clkBtn" id="saveIntervalBtn">Save Interval</button>
     <script src="popup.js"></script>
   </body>
 </html>

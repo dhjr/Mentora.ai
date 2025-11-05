@@ -33,7 +33,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["getTranscript.js", "quiz.js"],
+      "resources": ["quiz.html", "quiz.css", "getTranscript.js", "quiz.js"],
       "matches": ["<all_urls>"]
     }
   ]
