@@ -21,9 +21,11 @@ let parseGeminiOutput, renderQuestions;
 })();
 
 // ---- Variables and constants ----
+let targetTime = null;
+let timeWatcher = null;
+
 let lastVideoId = null;
-let pauseTimer = null;
-let lastPlayTimestamp = 0;
+
 let currentVideo = null;
 const BASE_URL = "http://localhost:3000";
 
@@ -33,13 +35,6 @@ function getCurrentVideoId() {
   return url.searchParams.get("v");
 }
 
-function safeClearTimer() {
-  try {
-    clearTimeout(pauseTimer);
-  } catch (e) {
-    console.warn("⚠️ Could not clear pause timer:", e);
-  }
-}
 /**
  * Fetch transcript for the current video and return entries up to playbackPosition (seconds).
  * Uses getYoutubeTranscript(videoId, "en") which you already import.
@@ -192,53 +187,50 @@ async function handleAutoPause(intervalMinutes, playbackPosition) {
   }
 }
 
-function startPauseTimer(intervalMs) {
-  safeClearTimer();
-  console.log("⏳ Starting new pause timer for", intervalMs / 1000, "seconds");
+function startTimeWatcher(intervalMinutes, baseTime) {
+  stopTimeWatcher();
 
-  pauseTimer = setTimeout(async () => {
-    currentVideo = document.querySelector("video"); // Refresh reference
-    if (!currentVideo) return console.warn("⚠️ No video element found");
-    if (currentVideo.paused) return console.log("▶️ Already paused, skipping");
-
-    // Try to pause the video
-    currentVideo.pause();
-    await new Promise((r) => setTimeout(r, 100)); // allow DOM update
-
-    // Fallback in case pause() fails
-    if (!currentVideo.paused) {
-      console.log("🔁 Fallback: clicking YouTube play/pause button");
-      document.querySelector(".ytp-play-button")?.click();
+  if (!currentVideo) {
+    currentVideo = document.querySelector("video");
+    if (!currentVideo) {
+      console.warn("⚠️ No video found to start watcher");
+      return;
     }
+  }
 
-    console.log("⏸️ Video paused at", currentVideo.currentTime);
+  clearInterval(timeWatcher);
+  const intervalSeconds = intervalMinutes * 60;
+  targetTime = baseTime + intervalSeconds;
 
-    const intervalMinutes = intervalMs / 60000;
-    await handleAutoPause(intervalMinutes, currentVideo.currentTime);
-  }, intervalMs);
+  console.log(
+    `⏱️ Watching video time... Will pause at ${targetTime.toFixed(2)} seconds`
+  );
+
+  timeWatcher = setInterval(() => {
+    if (!currentVideo) return;
+    const now = currentVideo.currentTime;
+
+    if (now >= targetTime) {
+      clearInterval(timeWatcher);
+      console.log(`🎯 Target reached (${now.toFixed(2)}s). Pausing video...`);
+
+      currentVideo.pause();
+      handleAutoPause(intervalMinutes, now);
+    }
+  }, 1000);
 }
 
-// ---- Video Event Handlers ----
-function handleVideoPlay() {
-  safeClearTimer();
-  lastPlayTimestamp = Date.now();
-
-  chrome.storage.local.get(["pauseInterval", "extensionEnabled"], (data) => {
-    if (!data.pauseInterval) return;
-
-    const intervalMs = data.pauseInterval * 60000;
-    console.log(
-      "▶️ Video playing — next auto-pause in",
-      intervalMs / 1000,
-      "seconds"
-    );
-    startPauseTimer(intervalMs);
-  });
+function stopTimeWatcher() {
+  clearInterval(timeWatcher);
+  timeWatcher = null;
+  targetTime = null;
+  console.log("🛑 Time watcher stopped");
 }
 
+// Optional: clear watcher when video manually paused
 function handleVideoPause() {
-  console.log("⏸️ Video manually paused — timer cleared");
-  safeClearTimer();
+  console.log("⏸️ Video manually paused — watcher stopped");
+  stopTimeWatcher();
 }
 
 // ---- Video Setup ----
@@ -263,7 +255,6 @@ function monitorVideoChanges() {
     console.log("🎬 New video detected:", videoId);
     lastVideoId = videoId;
 
-    safeClearTimer();
     currentVideo = videoEl;
     if (currentVideo) setupVideoListeners();
   }
@@ -285,32 +276,10 @@ if (currentVideo) {
   setupVideoListeners();
   if (!currentVideo.paused) handleVideoPlay();
 }
-
-// ---- Storage change listener ----
-chrome.storage.onChanged.addListener((changes) => {
-  if (changes.pauseInterval || changes.extensionEnabled) {
-    if (currentVideo && !currentVideo.paused) {
-      try {
-        clearTimeout(pauseTimer);
-      } catch (e) {
-        console.warn("⚠️ Could not clear pause timer:", e);
-      }
-      if (changes.extensionEnabled?.newValue !== false) {
-        chrome.storage.local.get(["pauseInterval"], (data) => {
-          const elapsed = Date.now() - lastPlayTimestamp;
-          const remaining = data.pauseInterval * 60000 - elapsed;
-          if (remaining > 0) {
-            startPauseTimer(remaining);
-          } else {
-            currentVideo.pause();
-            startPauseTimer(data.pauseInterval * 60000);
-          }
-        });
-      }
-    }
-  }
-});
-
+function handleVideoPlay() {
+  console.log("▶️ Video resumed");
+  // optional: resume watcher if needed
+}
 // ---- Message listener from popup ----
 chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
   if (message.type === "FETCH_TRANSCRIPT") {
@@ -350,12 +319,24 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
   }
 
   if (message.type === "INTERVAL_CHANGED") {
-    chrome.storage.local.get(["pauseInterval"], (data) => {
-      safeClearTimer();
-      if (currentVideo && !currentVideo.paused) {
-        startPauseTimer(data.pauseInterval * 60000);
-      }
-    });
+    console.log("📩 Received INTERVAL_CHANGED:", message);
+
+    const { interval, baseTime } = message;
+
+    if (typeof interval !== "number") {
+      console.warn("⚠️ Invalid interval value");
+      return;
+    }
+
+    if (typeof baseTime === "number") {
+      // user clicked while video playing → start watcher from that time
+      startTimeWatcher(interval, baseTime);
+    } else {
+      // fallback: get current time from video
+      const v = document.querySelector("video");
+      if (!v) return console.warn("⚠️ No video element found");
+      startTimeWatcher(interval, v.currentTime);
+    }
   }
-  return true; // keep sendResponse alive for async
+  return true;
 });
