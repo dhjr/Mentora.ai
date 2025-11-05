@@ -1,3 +1,11 @@
+async function isExtensionEnabled() {
+  return new Promise((resolve) => {
+    chrome.storage.local.get("extensionEnabled", (res) => {
+      resolve(res.extensionEnabled ?? true);
+    });
+  });
+}
+
 let getYoutubeTranscript;
 
 // --- Load transcript helper (only once) ---
@@ -28,6 +36,20 @@ let lastVideoId = null;
 
 let currentVideo = null;
 const BASE_URL = "http://localhost:3000";
+
+(async () => {
+  const extensionEnabled = await isExtensionEnabled();
+
+  if (!extensionEnabled) {
+    console.log(
+      "🛑 Mentora.AI extension disabled — exiting content script early."
+    );
+    return; // stop further execution
+  }
+
+  // ---- rest of your logic goes here ----
+  // for example: load transcript helper, define functions, start intervals, etc.
+})();
 
 // ---- Utility: get current video ID ----
 function getCurrentVideoId() {
@@ -280,6 +302,26 @@ function handleVideoPlay() {
   console.log("▶️ Video resumed");
   // optional: resume watcher if needed
 }
+
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg.type === "TOGGLE_EXTENSION") {
+    if (!msg.enabled) {
+      console.log("🛑 Extension disabled — halting functions.");
+
+      // stop timers, watchers, etc.
+      clearInterval(yourWatcher);
+      clearTimeout(pauseTimer);
+
+      // Optional: pause video if running
+      const v = document.querySelector("video");
+      if (v && !v.paused) v.pause();
+    } else {
+      console.log("✅ Extension re-enabled.");
+      // Reinitialize your logic if necessary
+    }
+  }
+});
+
 // ---- Message listener from popup ----
 chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
   if (message.type === "FETCH_TRANSCRIPT") {
