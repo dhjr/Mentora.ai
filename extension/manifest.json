@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "YouTube Learning Helper - Render",
+  "name": "Mentora.AI",
   "version": "1.0",
   "permissions": ["storage", "scripting", "activeTab", "tabs"],
   "host_permissions": [
@@ -33,7 +33,7 @@
   ],
   "web_accessible_resources": [
     {
-      "resources": ["quiz.html", "quiz.css", "getTranscript.js", "quiz.js"],
+      "resources": ["getTranscript.js", "quiz/quiz.js", "quiz/quiz.css"],
       "matches": ["<all_urls>"]
     }
   ]

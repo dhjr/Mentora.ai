@@ -23,7 +23,7 @@ export function renderQuestions(mcqs) {
     const link = document.createElement("link");
     link.id = "quiz-css";
     link.rel = "stylesheet";
-    link.href = chrome.runtime.getURL("quiz.css");
+    link.href = chrome.runtime.getURL("./quiz/quiz.css");
     document.head.appendChild(link);
   }
 

@@ -33,14 +33,14 @@ function setErrorStyle() {
 document.addEventListener("DOMContentLoaded", () => {
   // Interval part (unchanged)
   chrome.storage.local.get(["pauseInterval"], (res) => {
-    document.getElementById("intervalInput").value = res.pauseInterval || 20;
+    document.getElementById("intervalInput").value = res.pauseInterval || 0.02;
   });
 
   document.getElementById("saveIntervalBtn").addEventListener("click", () => {
     const interval = parseFloat(document.getElementById("intervalInput").value);
 
     if (isNaN(interval) || interval < 0.02) {
-      setDataComp("Enter a valid number!(minimum 1)", "error");
+      setDataComp("Enter a valid number!(minimum 0.02)", "error");
       return;
     } else {
       setDataComp(

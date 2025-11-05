@@ -75,8 +75,8 @@ body {
   transition-duration: 0.25s;
 }
 
-#youtube {
-  color: #ff0000; /* YouTube Red */
+#title {
+  color: #ff0000;
   font-weight: bold;
 }
 

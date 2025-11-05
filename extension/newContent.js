@@ -1,4 +1,3 @@
-// --- Global function reference ---
 let getYoutubeTranscript;
 
 // --- Load transcript helper (only once) ---
@@ -15,7 +14,7 @@ const transcriptReady = (async () => {
 let parseGeminiOutput, renderQuestions;
 
 (async () => {
-  const quizModule = await import(chrome.runtime.getURL("quiz.js"));
+  const quizModule = await import(chrome.runtime.getURL("quiz/quiz.js"));
   // Correctly access named exports:
   parseGeminiOutput = quizModule.parseGeminiOutput;
   renderQuestions = quizModule.renderQuestions;

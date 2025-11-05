@@ -1,4 +1,4 @@
-// quiz.js
+// quiz copy.js
 
 export function parseGeminiOutput(geminiResponse) {
   try {
