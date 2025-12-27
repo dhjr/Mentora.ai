@@ -51,9 +51,7 @@ export default async function getYoutubeTranscript(videoId, language = "en") {
       : start + 2; // fallback duration 2s
 
     const duration = +(end - start).toFixed(2);
-    const text = decodeURIComponent(node.textContent || "")
-      .replace(/\+/g, " ")
-      .trim();
+    const text = (node.textContent || "").trim();
 
     return { text, start, duration };
   });
