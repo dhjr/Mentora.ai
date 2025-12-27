@@ -41,6 +41,12 @@
   cursor: grabbing;
 }
 
+#quiz-header-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 #quiz-title {
   font-size: 16px;
   font-weight: 600;
@@ -48,6 +54,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+#quiz-subtitle {
+  font-size: 11px;
+  font-weight: 500;
+  color: #71717a;
+  padding-left: 28px;
 }
 
 #quiz-body {

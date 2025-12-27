@@ -14,7 +14,7 @@ export function parseGeminiOutput(geminiResponse) {
   }
 }
 
-export function renderQuestions(mcqs) {
+export function renderQuestions(mcqs, onClose) {
   // Remove any previous quiz
   document.getElementById("quiz-overlay")?.remove();
 
@@ -31,15 +31,19 @@ export function renderQuestions(mcqs) {
   const template = `
     <div id="quiz-overlay">
       <div id="quiz-header">
-        <div id="quiz-title">
-          <span style="font-size: 20px;">🤖</span>
-          <span>Mentora Quiz</span>
+        <div id="quiz-header-text">
+          <div id="quiz-title">
+            <span style="font-size: 20px;">🤖</span>
+            <span>Mentora Quiz</span>
+          </div>
+          <div id="quiz-subtitle">Time to recap...</div>
         </div>
         <button id="quiz-close" title="Close">✕</button>
       </div>
       <div id="quiz-body"></div>
       <div id="quiz-footer">
         <div id="quiz-score">Score: 0/${mcqs.length}</div>
+        <div id="quiz-status" style="font-size: 11px; color: #71717a; font-weight: 500;"></div>
       </div>
     </div>
   `;
@@ -48,6 +52,7 @@ export function renderQuestions(mcqs) {
   const overlay = document.getElementById("quiz-overlay");
   const body = document.getElementById("quiz-body");
   const scoreElem = document.getElementById("quiz-score");
+  const statusElem = document.getElementById("quiz-status");
 
   // Restore position if saved
   try {
@@ -61,6 +66,8 @@ export function renderQuestions(mcqs) {
 
   // Render questions into pre-defined HTML blocks
   let score = 0;
+  let questionsAnswered = 0;
+  
   body.innerHTML = mcqs
     .map(
       (q, qIdx) => `
@@ -96,6 +103,7 @@ export function renderQuestions(mcqs) {
     const allBtns = qBlock.querySelectorAll(".option-btn");
 
     allBtns.forEach((b) => (b.disabled = true));
+    questionsAnswered++;
     
     if (chosenVal === correctVal) {
       btn.classList.add("correct");
@@ -113,7 +121,19 @@ export function renderQuestions(mcqs) {
     scoreElem.textContent = `Score: ${score}/${mcqs.length}`;
     scoreElem.style.transform = "scale(1.1)";
     setTimeout(() => scoreElem.style.transform = "scale(1)", 200);
+
+    // Auto-close logic
+    if (questionsAnswered === mcqs.length) {
+      statusElem.textContent = "Resuming in 2s...";
+      setTimeout(() => {
+        if (document.body.contains(overlay)) {
+          overlay.remove();
+          if (typeof onClose === "function") onClose();
+        }
+      }, 2000);
+    }
   });
+
   const closeBtn = document.getElementById("quiz-close");
 
   closeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -121,6 +141,7 @@ export function renderQuestions(mcqs) {
   // Close button
   closeBtn.addEventListener("click", () => {
     overlay.remove();
+    if (typeof onClose === "function") onClose();
   });
 
   // Make draggable

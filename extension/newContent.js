@@ -231,7 +231,12 @@ async function fetchAndShowQuiz(transcriptData) {
 
   // Automatically show the UI
   console.log("🎨 Triggering Quiz UI...");
-  renderQuestions(mcqs);
+  renderQuestions(mcqs, () => {
+    if (currentVideo && currentVideo.paused) {
+      console.log("▶️ Resuming video after quiz...");
+      currentVideo.play();
+    }
+  });
   
   return mcqs;
 }
