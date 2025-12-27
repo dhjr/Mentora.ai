@@ -1,6 +1,5 @@
 import express from "express";
 import cors from "cors";
-import getYoutubeTranscript from "./getTranscript.js";
 import fs from "fs/promises";
 import "dotenv/config";
 import { processWithGemini } from "./gemini.js";
@@ -34,11 +33,6 @@ async function logPauseEvent({ videoId, interval, pauseTime }) {
 
   try {
     console.log("🕒 Pause event logged:", logEntry);
-
-    // Fetch transcript for this video
-    console.log("🧠 Fetching transcript for video:", videoId);
-    const transcript = await getYoutubeTranscript(videoId, "en");
-
     return logEntry;
   } catch (error) {
     console.error("❌ Error during pause event handling:", error);

@@ -36,6 +36,9 @@ let lastVideoId = null;
 
 let currentVideo = null;
 const BASE_URL = "http://localhost:3000";
+let currentIntervalMinutes = null;
+let transcriptCache = null;
+let lastQuizTime = 0;
 
 (async () => {
   const extensionEnabled = await isExtensionEnabled();
@@ -65,34 +68,48 @@ function getCurrentVideoId() {
  */
 async function fetchTranscriptUpTo(playbackPosition) {
   try {
-    await transcriptReady; // <-- Wait here until module has finished importing
+    // 1) Use cached transcript if available
+    if (!transcriptCache) {
+      await transcriptReady;
+      const videoId = getCurrentVideoId();
+      if (!videoId) {
+        console.warn("⚠️ fetchTranscriptUpTo: no video id available");
+        return [];
+      }
 
-    const videoId = getCurrentVideoId();
-    if (!videoId) {
-      console.warn("⚠️ fetchTranscriptUpTo: no video id available");
-      return [];
+      console.log("📥 Fetching full transcript for caching...");
+      const transcript = await getYoutubeTranscript(videoId, "en");
+
+      if (!Array.isArray(transcript)) {
+        console.warn(
+          "⚠️ fetchTranscriptUpTo: transcript not an array",
+          transcript
+        );
+        return [];
+      }
+      transcriptCache = transcript;
     }
 
-    // request full transcript via your helper
-    const transcript = await getYoutubeTranscript(videoId, "en");
+    // 2) Filter the segment between lastQuizTime and current playbackPosition
+    console.log(
+      `✂️ Filtering transcript segment from ${lastQuizTime.toFixed(
+        2
+      )}s to ${playbackPosition.toFixed(2)}s`
+    );
 
-    if (!Array.isArray(transcript)) {
-      console.warn(
-        "⚠️ fetchTranscriptUpTo: transcript not an array",
-        transcript
-      );
-      return [];
-    }
-
-    // filter up to current playback time (inclusive)
-    const filtered = transcript.filter((entry) => {
+    const filtered = transcriptCache.filter((entry) => {
       // normalize entry fields just in case
       const start =
         typeof entry.start === "number"
           ? entry.start
           : parseFloat(entry.start || 0);
-      return start <= (playbackPosition || 0);
+
+      // Include entries that start after the last quiz and before/at current position
+      return start >= lastQuizTime && start <= (playbackPosition || 0);
     });
+
+    // Update tracking for the next segment
+    lastQuizTime = playbackPosition;
 
     return filtered;
   } catch (err) {
@@ -182,30 +199,55 @@ function robustParseGeminiOutput(raw) {
   throw new Error("Unable to parse Gemini output into JSON array");
 }
 
+/**
+ * Central logic to send transcript data to Gemini, parse MCQ output, 
+ * and automatically trigger the Quiz UI.
+ */
+async function fetchAndShowQuiz(transcriptData) {
+  if (!transcriptData || transcriptData.length === 0) {
+    console.warn("⚠️ No transcript data to process");
+    return null;
+  }
+
+  console.log("📤 Sending transcript to Gemini endpoint...");
+  const response = await fetch(`${BASE_URL}/api/gemini`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ data: transcriptData }),
+  });
+
+  if (!response.ok) throw new Error(`Gemini API error: ${response.status}`);
+
+  const rawOutput = await response.text();
+  console.log("🧠 Gemini Raw Output:", rawOutput);
+
+  // Use the more resilient parsing function
+  const mcqs = robustParseGeminiOutput(rawOutput);
+  console.log("✅ Parsed MCQs:", mcqs);
+
+  if (!Array.isArray(mcqs) || mcqs.length === 0) {
+    throw new Error("No valid MCQs parsed from Gemini response");
+  }
+
+  // Automatically show the UI
+  console.log("🎨 Triggering Quiz UI...");
+  renderQuestions(mcqs);
+  
+  return mcqs;
+}
+
 async function handleAutoPause(intervalMinutes, playbackPosition) {
   try {
     const transcript = await fetchTranscriptUpTo(playbackPosition);
-
-    const response = await fetch(`${BASE_URL}/api/gemini`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data: transcript }),
-    });
-
-    const geminiOutput = await response.text();
-    console.log("🧠 Gemini Output:", geminiOutput);
-
-    const mcqs = parseGeminiOutput(geminiOutput);
-    console.log("✅ Parsed MCQs:", mcqs);
-
-    if (!Array.isArray(mcqs) || mcqs.length === 0) {
-      console.warn("⚠️ No questions parsed from Gemini output");
+    
+    if (transcript.length === 0) {
+      console.log("ℹ️ No new transcript content since last quiz — skipping.");
       return;
     }
 
-    renderQuestions(mcqs);
+    await fetchAndShowQuiz(transcript);
   } catch (error) {
-    console.error("❌ AutoPause error:", error);
+    console.error("❌ AutoPause flow error:", error);
   }
 }
 
@@ -221,19 +263,21 @@ function startTimeWatcher(intervalMinutes, baseTime) {
   }
 
   clearInterval(timeWatcher);
+  currentIntervalMinutes = intervalMinutes;
+
   const intervalSeconds = intervalMinutes * 60;
   targetTime = baseTime + intervalSeconds;
 
   console.log(
-    `⏱️ Watching video time... Will pause at ${targetTime.toFixed(2)} seconds`
+    `⏱️ Watching video time... Will pause at ${targetTime.toFixed(2)} seconds (Interval: ${intervalMinutes}m)`
   );
 
   timeWatcher = setInterval(() => {
-    if (!currentVideo) return;
+    if (!currentVideo || currentVideo.paused) return; // Skip if no video or already paused
     const now = currentVideo.currentTime;
 
     if (now >= targetTime) {
-      clearInterval(timeWatcher);
+      clearInterval(timeWatcher); // Clear current watcher to avoid overlaps
       console.log(`🎯 Target reached (${now.toFixed(2)}s). Pausing video...`);
 
       currentVideo.pause();
@@ -277,6 +321,10 @@ function monitorVideoChanges() {
     console.log("🎬 New video detected:", videoId);
     lastVideoId = videoId;
 
+    // Reset cache and tracking for the new video
+    transcriptCache = null;
+    lastQuizTime = 0;
+
     currentVideo = videoEl;
     if (currentVideo) setupVideoListeners();
   }
@@ -300,7 +348,9 @@ if (currentVideo) {
 }
 function handleVideoPlay() {
   console.log("▶️ Video resumed");
-  // optional: resume watcher if needed
+  if (currentIntervalMinutes && currentVideo) {
+    startTimeWatcher(currentIntervalMinutes, currentVideo.currentTime);
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg) => {
@@ -309,15 +359,17 @@ chrome.runtime.onMessage.addListener((msg) => {
       console.log("🛑 Extension disabled — halting functions.");
 
       // stop timers, watchers, etc.
-      clearInterval(yourWatcher);
-      clearTimeout(pauseTimer);
+      currentIntervalMinutes = null;
+      stopTimeWatcher();
 
       // Optional: pause video if running
       const v = document.querySelector("video");
       if (v && !v.paused) v.pause();
     } else {
       console.log("✅ Extension re-enabled.");
-      // Reinitialize your logic if necessary
+      // If interval was previously saved in storage, we might want to reload it, 
+      // but typically we wait for the next INTERVAL_CHANGED or handleVideoPlay 
+      // with a fresh refresh.
     }
   }
 });
@@ -331,31 +383,23 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
       const videoId = getCurrentVideoId();
       if (!videoId) throw new Error("No video ID found");
 
-      // Step 1: Get transcript
-      console.log("🧠 Fetching transcript...");
-      const transcript = await getYoutubeTranscript(videoId, "en");
-      console.log("✅ Transcript obtained:", transcript.slice(0, 3), "...");
+      // Step 1: Get transcript (using optimization)
+      console.log("🧠 Fetching optimized transcript...");
+      const video = document.querySelector("video");
+      const playbackPosition = video ? video.currentTime : 0;
+      
+      const transcript = await fetchTranscriptUpTo(playbackPosition);
+      
+      if (transcript.length === 0) {
+        throw new Error("No new content watched since last quiz to generate questions.");
+      }
 
-      // Step 2: Send transcript to Gemini API
-      console.log("📤 Sending transcript to Gemini endpoint...");
-      const response = await fetch(`${BASE_URL}/api/gemini`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          data: filteredTranscript,
-        }),
-      });
+      // Step 2 & 3: Send to Gemini and Show UI automatically
+      const mcqs = await fetchAndShowQuiz(transcript);
 
-      if (!response.ok) throw new Error(`Gemini API error: ${response.status}`);
-
-      const result = await response.json();
-
-      // Step 3: Log output to console
-      console.log("🤖 Gemini Response:", result.response);
-
-      sendResponse({ success: true, result: result.response });
+      sendResponse({ success: true, result: mcqs });
     } catch (err) {
-      console.error("❌ Error fetching transcript or Gemini data:", err);
+      console.error("❌ Error in FETCH_TRANSCRIPT flow:", err);
       sendResponse({ success: false, error: err.message });
     }
   }

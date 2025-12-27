@@ -31,7 +31,10 @@ export function renderQuestions(mcqs) {
   const template = `
     <div id="quiz-overlay">
       <div id="quiz-header">
-        <div id="quiz-title">🧠 Auto-Pause Quiz</div>
+        <div id="quiz-title">
+          <span style="font-size: 20px;">🤖</span>
+          <span>Mentora Quiz</span>
+        </div>
         <button id="quiz-close" title="Close">✕</button>
       </div>
       <div id="quiz-body"></div>
@@ -60,9 +63,9 @@ export function renderQuestions(mcqs) {
   let score = 0;
   body.innerHTML = mcqs
     .map(
-      (q) => `
-    <div class="q-block" data-qid="${q.id}">
-      <p>${q.id}. ${q.question}</p>
+      (q, qIdx) => `
+    <div class="q-block" data-qid="${q.id}" style="animation-delay: ${qIdx * 0.1}s">
+      <p>${q.question}</p>
       ${q.options
         .map(
           (opt, idx) => `
@@ -80,7 +83,7 @@ export function renderQuestions(mcqs) {
   // Handle clicks
   body.addEventListener("click", (ev) => {
     const btn = ev.target.closest(".option-btn");
-    if (!btn) return;
+    if (!btn || btn.disabled) return;
 
     const qBlock = btn.closest(".q-block");
     const qid = parseInt(qBlock.dataset.qid, 10);
@@ -93,17 +96,23 @@ export function renderQuestions(mcqs) {
     const allBtns = qBlock.querySelectorAll(".option-btn");
 
     allBtns.forEach((b) => (b.disabled = true));
+    
     if (chosenVal === correctVal) {
       btn.classList.add("correct");
       score++;
+      // Subtle pulse for correct answer
+      btn.style.animation = "pulse-green 0.3s ease-out";
     } else {
       btn.classList.add("wrong");
+      // Highlight the correct answer
       qBlock
         .querySelector(`.option-btn[data-val="${correctVal}"]`)
         ?.classList.add("correct");
     }
 
     scoreElem.textContent = `Score: ${score}/${mcqs.length}`;
+    scoreElem.style.transform = "scale(1.1)";
+    setTimeout(() => scoreElem.style.transform = "scale(1)", 200);
   });
   const closeBtn = document.getElementById("quiz-close");
 
