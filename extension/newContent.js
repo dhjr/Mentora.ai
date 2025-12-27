@@ -20,12 +20,15 @@ const transcriptReady = (async () => {
 })();
 
 let parseGeminiOutput, renderQuestions;
-
-(async () => {
-  const quizModule = await import(chrome.runtime.getURL("quiz/quiz.js"));
-  // Correctly access named exports:
-  parseGeminiOutput = quizModule.parseGeminiOutput;
-  renderQuestions = quizModule.renderQuestions;
+const quizReady = (async () => {
+  try {
+    const quizModule = await import(chrome.runtime.getURL("quiz/quiz.js"));
+    parseGeminiOutput = quizModule.parseGeminiOutput;
+    renderQuestions = quizModule.renderQuestions;
+    console.log("✅ Quiz module loaded");
+  } catch (err) {
+    console.error("❌ Failed to load quiz module:", err);
+  }
 })();
 
 // ---- Variables and constants ----
@@ -70,7 +73,7 @@ function getCurrentVideoId() {
  * @param {number} playbackPosition - seconds
  * @returns {Promise<Array<{text:string, start:number, duration:number}>>}
  */
-async function fetchTranscriptUpTo(playbackPosition) {
+async function fetchTranscriptUpTo(playbackPosition, updateState = true) {
   try {
     // 1) Use cached transcript if available
     if (!transcriptCache) {
@@ -98,7 +101,7 @@ async function fetchTranscriptUpTo(playbackPosition) {
     console.log(
       `✂️ Filtering transcript segment from ${lastQuizTime.toFixed(
         2
-      )}s to ${playbackPosition.toFixed(2)}s`
+      )}s to ${playbackPosition.toFixed(2)}s (UpdateState: ${updateState})`
     );
 
     const filtered = transcriptCache.filter((entry) => {
@@ -112,8 +115,10 @@ async function fetchTranscriptUpTo(playbackPosition) {
       return start >= lastQuizTime && start <= (playbackPosition || 0);
     });
 
-    // Update tracking for the next segment
-    lastQuizTime = playbackPosition;
+    // Update tracking for the next segment ONLY if requested
+    if (updateState) {
+      lastQuizTime = playbackPosition;
+    }
 
     return filtered;
   } catch (err) {
@@ -259,6 +264,8 @@ async function fetchAndShowQuiz(transcriptData, isBackground = false) {
 
 async function handleAutoPause(intervalMinutes, playbackPosition) {
   try {
+    await quizReady; // Ensure UI functions are loaded
+
     // 1) Show the UI immediately (Loading State)
     console.log("🎨 Instant Pivot: Showing Loading Overlay");
     activeQuizUpdater = renderQuestions(null, () => {
@@ -271,13 +278,29 @@ async function handleAutoPause(intervalMinutes, playbackPosition) {
       activeQuizUpdater.update(prefetchedMCQs);
       prefetchedMCQs = null;
       activeQuizUpdater = null;
+      lastQuizTime = playbackPosition; // Sync state after consuming prefetch
       return;
     }
 
-    // 3) If not prefetched, we must fetch now (UI stays in loading state)
-    const transcript = await fetchTranscriptUpTo(playbackPosition);
+    // 3) If a prefetch is currently in progress, just wait for it.
+    if (isPrefetching) {
+      console.log("⏳ Waiting for ongoing prefetch to complete...");
+      // The fetchAndShowQuiz call started by prefetch will eventually call activeQuizUpdater.update
+      // We just need to ensure lastQuizTime gets updated when it arrives.
+      const originalUpdate = activeQuizUpdater.update;
+      activeQuizUpdater.update = (data) => {
+        lastQuizTime = playbackPosition;
+        originalUpdate(data);
+      };
+      return;
+    }
+
+    // 4) Fetch now (UI stays in loading state)
+    const transcript = await fetchTranscriptUpTo(playbackPosition, true);
     if (transcript.length === 0) {
+      console.warn("⚠️ No transcript segment found at pause time.");
       document.getElementById("quiz-overlay")?.remove();
+      if (currentVideo && currentVideo.paused) currentVideo.play();
       return;
     }
 
@@ -318,7 +341,7 @@ function startTimeWatcher(intervalMinutes, baseTime) {
     const prefetchTriggerTime = targetTime - 15;
     if (now >= prefetchTriggerTime && !prefetchedMCQs && !isPrefetching) {
       console.log("📡 Proactive Prefetch: Fetching next segment in background...");
-      fetchTranscriptUpTo(targetTime).then(segment => {
+      fetchTranscriptUpTo(targetTime, false).then(segment => {
          if (segment.length > 0) fetchAndShowQuiz(segment, true);
       });
     }
@@ -444,10 +467,11 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
 
       // Step 1: Get transcript (using optimization)
       console.log("🧠 Fetching optimized transcript...");
+      await quizReady;
       const video = document.querySelector("video");
       const playbackPosition = video ? video.currentTime : 0;
       
-      const transcript = await fetchTranscriptUpTo(playbackPosition);
+      const transcript = await fetchTranscriptUpTo(playbackPosition, true);
       
       if (transcript.length === 0) {
         document.getElementById("quiz-overlay")?.remove();

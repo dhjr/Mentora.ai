@@ -5,7 +5,7 @@
   "permissions": ["storage", "scripting", "activeTab", "tabs"],
   "host_permissions": [
     "https://*.youtube.com/*",
-    "https://sand-recet-hackathon.onrender.com/*"
+    "https://mentora-ai-szqb.onrender.com/*"
   ],
 
   "action": {
