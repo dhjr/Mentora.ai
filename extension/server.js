@@ -74,6 +74,7 @@ app.post("/api/gemini", async (req, res) => {
     const aiResponse = await processWithGemini(systemPrompt, data);
     res.json({ success: true, response: aiResponse });
   } catch (error) {
+    console.error("❌ Server /api/gemini Error:", error);
     res.status(500).json({ success: false, error: error.message });
   }
 });

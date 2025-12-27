@@ -35,10 +35,14 @@ let timeWatcher = null;
 let lastVideoId = null;
 
 let currentVideo = null;
-const BASE_URL = "http://localhost:3000";
+const BASE_URL = "https://mentora-ai-szqb.onrender.com";
 let currentIntervalMinutes = null;
 let transcriptCache = null;
 let lastQuizTime = 0;
+
+let prefetchedMCQs = null;
+let isPrefetching = false;
+let activeQuizUpdater = null;
 
 (async () => {
   const extensionEnabled = await isExtensionEnabled();
@@ -203,56 +207,84 @@ function robustParseGeminiOutput(raw) {
  * Central logic to send transcript data to Gemini, parse MCQ output, 
  * and automatically trigger the Quiz UI.
  */
-async function fetchAndShowQuiz(transcriptData) {
+async function fetchAndShowQuiz(transcriptData, isBackground = false) {
   if (!transcriptData || transcriptData.length === 0) {
     console.warn("⚠️ No transcript data to process");
     return null;
   }
 
-  console.log("📤 Sending transcript to Gemini endpoint...");
-  const response = await fetch(`${BASE_URL}/api/gemini`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ data: transcriptData }),
-  });
+  try {
+    if (isBackground) isPrefetching = true;
+    
+    console.log(`📤 Sending transcript to Gemini (${isBackground ? 'Background' : 'Foreground'})...`);
+    const response = await fetch(`${BASE_URL}/api/gemini`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ data: transcriptData }),
+    });
 
-  if (!response.ok) throw new Error(`Gemini API error: ${response.status}`);
-
-  const rawOutput = await response.text();
-  console.log("🧠 Gemini Raw Output:", rawOutput);
-
-  // Use the more resilient parsing function
-  const mcqs = robustParseGeminiOutput(rawOutput);
-  console.log("✅ Parsed MCQs:", mcqs);
-
-  if (!Array.isArray(mcqs) || mcqs.length === 0) {
-    throw new Error("No valid MCQs parsed from Gemini response");
-  }
-
-  // Automatically show the UI
-  console.log("🎨 Triggering Quiz UI...");
-  renderQuestions(mcqs, () => {
-    if (currentVideo && currentVideo.paused) {
-      console.log("▶️ Resuming video after quiz...");
-      currentVideo.play();
+    if (!response.ok) {
+      const errorJson = await response.json().catch(() => ({}));
+      throw new Error(`Gemini API error: ${response.status} - ${errorJson.error || 'Unknown error'}`);
     }
-  });
-  
-  return mcqs;
+
+    const rawOutput = await response.text();
+    const mcqs = robustParseGeminiOutput(rawOutput);
+
+    if (!Array.isArray(mcqs) || mcqs.length === 0) {
+      throw new Error("No valid MCQs parsed");
+    }
+
+    if (isBackground) {
+      prefetchedMCQs = mcqs;
+      isPrefetching = false;
+      // If the UI is already waiting (loading state), update it now
+      if (activeQuizUpdater) {
+        activeQuizUpdater.update(mcqs);
+        activeQuizUpdater = null;
+      }
+    } else {
+      // Direct display
+      const res = renderQuestions(mcqs, () => {
+        if (currentVideo && currentVideo.paused) currentVideo.play();
+      });
+      return mcqs;
+    }
+  } catch (err) {
+    console.error("❌ fetchAndShowQuiz error:", err);
+    if (isBackground) isPrefetching = false;
+    throw err;
+  }
 }
 
 async function handleAutoPause(intervalMinutes, playbackPosition) {
   try {
-    const transcript = await fetchTranscriptUpTo(playbackPosition);
-    
-    if (transcript.length === 0) {
-      console.log("ℹ️ No new transcript content since last quiz — skipping.");
+    // 1) Show the UI immediately (Loading State)
+    console.log("🎨 Instant Pivot: Showing Loading Overlay");
+    activeQuizUpdater = renderQuestions(null, () => {
+      if (currentVideo && currentVideo.paused) currentVideo.play();
+    }, { loading: true });
+
+    // 2) If we already have background MCQs, swap them in
+    if (prefetchedMCQs) {
+      console.log("⚡ Using prefetched MCQs");
+      activeQuizUpdater.update(prefetchedMCQs);
+      prefetchedMCQs = null;
+      activeQuizUpdater = null;
       return;
     }
 
-    await fetchAndShowQuiz(transcript);
+    // 3) If not prefetched, we must fetch now (UI stays in loading state)
+    const transcript = await fetchTranscriptUpTo(playbackPosition);
+    if (transcript.length === 0) {
+      document.getElementById("quiz-overlay")?.remove();
+      return;
+    }
+
+    await fetchAndShowQuiz(transcript, true); // this will trigger updater
   } catch (error) {
     console.error("❌ AutoPause flow error:", error);
+    document.getElementById("quiz-overlay")?.remove();
   }
 }
 
@@ -278,11 +310,21 @@ function startTimeWatcher(intervalMinutes, baseTime) {
   );
 
   timeWatcher = setInterval(() => {
-    if (!currentVideo || currentVideo.paused) return; // Skip if no video or already paused
+    if (!currentVideo || currentVideo.paused) return; 
     const now = currentVideo.currentTime;
 
+    // --- PROACTIVE PREFETCH ---
+    // Trigger Gemini 15 seconds before the pause
+    const prefetchTriggerTime = targetTime - 15;
+    if (now >= prefetchTriggerTime && !prefetchedMCQs && !isPrefetching) {
+      console.log("📡 Proactive Prefetch: Fetching next segment in background...");
+      fetchTranscriptUpTo(targetTime).then(segment => {
+         if (segment.length > 0) fetchAndShowQuiz(segment, true);
+      });
+    }
+
     if (now >= targetTime) {
-      clearInterval(timeWatcher); // Clear current watcher to avoid overlaps
+      clearInterval(timeWatcher);
       console.log(`🎯 Target reached (${now.toFixed(2)}s). Pausing video...`);
 
       currentVideo.pause();
@@ -329,9 +371,15 @@ function monitorVideoChanges() {
     // Reset cache and tracking for the new video
     transcriptCache = null;
     lastQuizTime = 0;
+    prefetchedMCQs = null;
+    isPrefetching = false;
 
     currentVideo = videoEl;
-    if (currentVideo) setupVideoListeners();
+    if (currentVideo) {
+       setupVideoListeners();
+       // Prefetch the full transcript immediately
+       fetchTranscriptUpTo(0).then(() => console.log("📦 Initial transcript cached"));
+    }
   }
 
   // If the <video> element was replaced in DOM
@@ -388,6 +436,12 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
       const videoId = getCurrentVideoId();
       if (!videoId) throw new Error("No video ID found");
 
+      // Show loading UI immediately for manual request
+      console.log("🎨 Manual Request: Showing Loading Overlay");
+      activeQuizUpdater = renderQuestions(null, () => {
+        if (currentVideo && currentVideo.paused) currentVideo.play();
+      }, { loading: true });
+
       // Step 1: Get transcript (using optimization)
       console.log("🧠 Fetching optimized transcript...");
       const video = document.querySelector("video");
@@ -396,15 +450,19 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
       const transcript = await fetchTranscriptUpTo(playbackPosition);
       
       if (transcript.length === 0) {
+        document.getElementById("quiz-overlay")?.remove();
         throw new Error("No new content watched since last quiz to generate questions.");
       }
 
-      // Step 2 & 3: Send to Gemini and Show UI automatically
-      const mcqs = await fetchAndShowQuiz(transcript);
+      // Step 2 & 3: Send to Gemini and update UI
+      // We use isBackground=true here so it hits the 'activeQuizUpdater' flow
+      const mcqs = await fetchAndShowQuiz(transcript, true);
 
       sendResponse({ success: true, result: mcqs });
     } catch (err) {
       console.error("❌ Error in FETCH_TRANSCRIPT flow:", err);
+      // Ensure UI is removed on error
+      document.getElementById("quiz-overlay")?.remove();
       sendResponse({ success: false, error: err.message });
     }
   }

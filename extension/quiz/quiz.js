@@ -14,7 +14,9 @@ export function parseGeminiOutput(geminiResponse) {
   }
 }
 
-export function renderQuestions(mcqs, onClose) {
+export function renderQuestions(mcqs, onClose, options = {}) {
+  const { loading = false } = options;
+
   // Remove any previous quiz
   document.getElementById("quiz-overlay")?.remove();
 
@@ -42,7 +44,7 @@ export function renderQuestions(mcqs, onClose) {
       </div>
       <div id="quiz-body"></div>
       <div id="quiz-footer">
-        <div id="quiz-score">Score: 0/${mcqs.length}</div>
+        <div id="quiz-score">Score: 0/${mcqs ? mcqs.length : "?"}</div>
         <div id="quiz-status" style="font-size: 11px; color: #71717a; font-weight: 500;"></div>
       </div>
     </div>
@@ -64,85 +66,83 @@ export function renderQuestions(mcqs, onClose) {
     }
   } catch {}
 
-  // Render questions into pre-defined HTML blocks
-  let score = 0;
-  let questionsAnswered = 0;
-  
-  body.innerHTML = mcqs
-    .map(
-      (q, qIdx) => `
-    <div class="q-block" data-qid="${q.id}" style="animation-delay: ${qIdx * 0.1}s">
-      <p>${q.question}</p>
-      ${q.options
-        .map(
-          (opt, idx) => `
-        <button class="option-btn" data-val="${idx + 1}">
-          ${opt}
-        </button>
-      `
-        )
-        .join("")}
-    </div>
-  `
-    )
-    .join("");
-
-  // Handle clicks
-  body.addEventListener("click", (ev) => {
-    const btn = ev.target.closest(".option-btn");
-    if (!btn || btn.disabled) return;
-
-    const qBlock = btn.closest(".q-block");
-    const qid = parseInt(qBlock.dataset.qid, 10);
-    const question = mcqs.find((q) => q.id === qid);
-
-    if (!question) return;
-
-    const chosenVal = parseInt(btn.dataset.val, 10);
-    const correctVal = question.correctAnswer;
-    const allBtns = qBlock.querySelectorAll(".option-btn");
-
-    allBtns.forEach((b) => (b.disabled = true));
-    questionsAnswered++;
-    
-    if (chosenVal === correctVal) {
-      btn.classList.add("correct");
-      score++;
-      // Subtle pulse for correct answer
-      btn.style.animation = "pulse-green 0.3s ease-out";
-    } else {
-      btn.classList.add("wrong");
-      // Highlight the correct answer
-      qBlock
-        .querySelector(`.option-btn[data-val="${correctVal}"]`)
-        ?.classList.add("correct");
-    }
-
-    scoreElem.textContent = `Score: ${score}/${mcqs.length}`;
-    scoreElem.style.transform = "scale(1.1)";
-    setTimeout(() => scoreElem.style.transform = "scale(1)", 200);
-
-    // Auto-close logic
-    if (questionsAnswered === mcqs.length) {
-      statusElem.textContent = "Resuming in 2s...";
-      setTimeout(() => {
-        if (document.body.contains(overlay)) {
-          overlay.remove();
-          if (typeof onClose === "function") onClose();
-        }
-      }, 2000);
-    }
-  });
-
   const closeBtn = document.getElementById("quiz-close");
-
   closeBtn.addEventListener("pointerdown", (e) => e.stopPropagation());
-
-  // Close button
   closeBtn.addEventListener("click", () => {
     overlay.remove();
     if (typeof onClose === "function") onClose();
   });
+
+  // Function to actually render MCQs (called now or later)
+  function internalRender(data) {
+    if (!data || !Array.isArray(data)) return;
+    
+    scoreElem.textContent = `Score: 0/${data.length}`;
+    let score = 0;
+    let questionsAnswered = 0;
+
+    body.innerHTML = data
+      .map(
+        (q, qIdx) => `
+      <div class="q-block" data-qid="${q.id}" style="animation-delay: ${qIdx * 0.1}s">
+        <p>${q.question}</p>
+        ${q.options
+          .map(
+            (opt, idx) => `
+          <button class="option-btn" data-val="${idx + 1}">
+            ${opt}
+          </button>
+        `
+          )
+          .join("")}
+      </div>
+    `
+      )
+      .join("");
+
+    body.onclick = (ev) => {
+      const btn = ev.target.closest(".option-btn");
+      if (!btn || btn.disabled) return;
+
+      const qBlock = btn.closest(".q-block");
+      const qid = parseInt(qBlock.dataset.qid, 10);
+      const question = data.find((q) => q.id === qid);
+
+      if (!question) return;
+
+      const chosenVal = parseInt(btn.dataset.val, 10);
+      const correctVal = question.correctAnswer;
+      const allBtns = qBlock.querySelectorAll(".option-btn");
+
+      allBtns.forEach((b) => (b.disabled = true));
+      questionsAnswered++;
+      
+      if (chosenVal === correctVal) {
+        btn.classList.add("correct");
+        score++;
+        btn.style.animation = "pulse-green 0.3s ease-out";
+      } else {
+        btn.classList.add("wrong");
+        qBlock
+          .querySelector(`.option-btn[data-val="${correctVal}"]`)
+          ?.classList.add("correct");
+      }
+
+      scoreElem.textContent = `Score: ${score}/${data.length}`;
+      scoreElem.style.transform = "scale(1.1)";
+      setTimeout(() => scoreElem.style.transform = "scale(1)", 200);
+
+      if (questionsAnswered === data.length) {
+        statusElem.textContent = "Resuming in 2s...";
+        setTimeout(() => {
+          if (document.body.contains(overlay)) {
+            overlay.remove();
+            if (typeof onClose === "function") onClose();
+          }
+        }, 2000);
+      }
+    };
+  }
 
   // Make draggable
   const header = document.getElementById("quiz-header");
@@ -196,4 +196,29 @@ export function renderQuestions(mcqs, onClose) {
 
   header.addEventListener("pointerup", endDrag);
   header.addEventListener("pointercancel", endDrag);
+
+  if (loading) {
+    // Render skeleton placeholders
+    body.innerHTML = `
+      <div class="q-block">
+        <div class="skeleton skeleton-text"></div>
+        <div class="skeleton skeleton-btn"></div>
+        <div class="skeleton skeleton-btn"></div>
+        <div class="skeleton skeleton-btn"></div>
+      </div>
+      <div class="q-block">
+        <div class="skeleton skeleton-text" style="width: 80%"></div>
+        <div class="skeleton skeleton-btn"></div>
+        <div class="skeleton skeleton-btn"></div>
+      </div>
+    `;
+    
+    // Return a way to update later
+    return { 
+      update: (data) => internalRender(data)
+    };
+  } else {
+    internalRender(mcqs);
+    return { update: () => {} };
+  }
 }

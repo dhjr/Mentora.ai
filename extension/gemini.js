@@ -20,17 +20,20 @@ export async function processWithGemini(systemPrompt, jsonData) {
     const effectivePrompt = systemPrompt || basePrompt;
 
     // Format input
+    const promptData = JSON.stringify(jsonData, null, 2);
+    console.log(`📊 Gemini Request Stats: ${jsonData.length} entries, ${promptData.length} chars`);
+
     const input = `
 ${effectivePrompt}
 
 Transcript JSON:
 \`\`\`json
-${JSON.stringify(jsonData, null, 2)}
+${promptData}
 \`\`\`
 `;
 
     // Generate response
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash-lite" });
     const result = await model.generateContent(input);
     const output = result.response.text();
 
@@ -46,7 +49,11 @@ ${JSON.stringify(jsonData, null, 2)}
       return output;
     }
   } catch (error) {
-    console.error("❌ Gemini Processing Error:", error);
+    console.error("❌ Gemini Processing Error (Details):", {
+      message: error.message,
+      stack: error.stack,
+      requestData: jsonData ? "Present" : "Missing"
+    });
     throw error;
   }
 }
